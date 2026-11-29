@@ -28,3 +28,57 @@ services:
     <<: *runtime
     profiles: ["simulation"]
     command: ["python", "-m", "irrigation_edge_ai.simulator", "--count", "20", "--seed", "42", "--interval", "1"]
+
+  mlflow:
+    <<: *runtime
+    profiles: ["mlops"]
+    build:
+      context: .
+      dockerfile: Dockerfile.mlflow
+      args:
+        MLFLOW_VERSION: "3.18.0"
+    image: irrigation-edge-ai:mlflow
+    user: "10001:10001"
+    mem_limit: 1536m
+    cpus: 1.0
+    pids_limit: 128
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT:-5001}:5000"
+    volumes:
+      - mlflow-data:/mlflow/data
+      - mlflow-artifacts:/mlflow/artifacts
+    environment:
+      HOME: /tmp
+      MLFLOW_SERVER_JOB_EXECUTION_ENGINE: executor
+    command:
+      - mlflow
+      - server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --workers
+      - "1"
+      - --backend-store-uri
+      - sqlite:////mlflow/data/mlflow.db
+      - --artifacts-destination
+      - /mlflow/artifacts
+      - --allowed-hosts
+      - "localhost:*,127.0.0.1:*,mlflow:*"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/health', timeout=2)"
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    restart: unless-stopped
+
+volumes:
+  mlflow-data:
+  mlflow-artifacts:
