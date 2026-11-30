@@ -1,0 +1,21 @@
+FROM python:3.11-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39
+
+ARG MLFLOW_VERSION=3.18.0
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    HOME=/tmp
+
+RUN python -m pip install --no-cache-dir "mlflow==${MLFLOW_VERSION}" \
+    && groupadd --gid 10001 mlflow \
+    && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /tmp \
+        --shell /usr/sbin/nologin mlflow \
+    && mkdir -p /mlflow/data /mlflow/artifacts \
+    && chown -R 10001:10001 /mlflow
+
+USER 10001:10001
+
+EXPOSE 5000
+
+CMD ["mlflow", "server"]

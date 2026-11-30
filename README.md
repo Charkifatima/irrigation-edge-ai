@@ -83,6 +83,43 @@ Créditer Open-Meteo et ses sources de données (licence CC BY 4.0), et signaler
 toute modification. Les données synthétiques du simulateur restent distinctes
 des données réelles de réanalyse.
 
+## TMGROUP-21 · MLflow Tracking local
+
+Docker Compose v2 et Python 3.11 ou supérieur sont requis. Le serveur MLflow 3.18.0 est isolé du simulateur, limité à 1,5 Gio, 1 CPU et un worker. Il utilise son exécuteur local pour une instance unique, et ne démarre qu’avec le profil `mlops`. Son interface est publiée uniquement sur `127.0.0.1:5001` par défaut. L’URI depuis Ubuntu est `http://127.0.0.1:5001`; depuis un autre conteneur du projet, utilisez `http://mlflow:5000`.
+
+```bash
+docker compose --profile mlops config -q
+docker compose --profile mlops build mlflow
+docker compose --profile mlops up -d --wait mlflow
+
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[mlflow]"
+MLFLOW_TRACKING_URI=http://127.0.0.1:5001 \
+  .venv/bin/python -m irrigation_edge_ai.mlflow_smoke
+```
+
+Le client crée ou retrouve l’expérience `Irrigation-Edge-AI`, puis enregistre des paramètres, la métrique `demo_score` et `smoke-test.json`. Ces valeurs sont des données de démonstration uniquement. Le serveur utilise `mlflow==3.18.0`; l’extra client installe la version correspondante `mlflow-skinny==3.18.0`, suffisante pour accéder au serveur HTTP sans installer les dépendances des fonctions ML. Ouvrir l’interface sur <http://127.0.0.1:5001>.
+
+Pour vérifier l’intégration HTTP de façon explicite :
+
+```bash
+RUN_MLFLOW_INTEGRATION=1 \
+MLFLOW_TRACKING_URI=http://127.0.0.1:5001 \
+  .venv/bin/python -m pytest -q tests/test_mlflow_integration.py
+```
+
+Pour prouver la persistance, conserver le `run_id` affiché par le smoke test, recréer le conteneur, puis demander au même client de relire ce run et son artefact :
+
+```bash
+docker compose --profile mlops up -d --force-recreate --wait mlflow
+MLFLOW_SMOKE_RUN_ID="remplacer-par-le-run_id-affiché" \
+RUN_MLFLOW_INTEGRATION=1 \
+MLFLOW_TRACKING_URI=http://127.0.0.1:5001 \
+  .venv/bin/python -m pytest -q tests/test_mlflow_integration.py
+```
+
+Pour utiliser un autre port hôte, définir `MLFLOW_PORT` (par exemple `MLFLOW_PORT=5002 docker compose --profile mlops up -d --wait mlflow`), puis adapter `MLFLOW_TRACKING_URI`. Arrêter sans supprimer les données persistées avec `docker compose --profile mlops down` (ne pas ajouter `-v`). Les dépendances MLflow sont optionnelles et installées explicitement pour le client; les tests habituels n’ont pas besoin d’un serveur actif.
+
 ## Organisation
 
 | Chemin | Rôle |
