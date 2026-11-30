@@ -37,6 +37,52 @@ python -m unittest discover -s tests -v
 python -m irrigation_edge_ai.simulator --count 20 --seed 42 --interval 0
 ```
 
+### Collecte météo historique Open-Meteo
+
+Le collecteur utilise l’API historique officielle Open-Meteo et le modèle de
+réanalyse ERA5. Les coordonnées par défaut (33.5731, -7.5898, Casablanca)
+sont des coordonnées de démonstration configurables, pas celles d’une parcelle
+validée. La parcelle, sa culture et les coordonnées réelles restent à confirmer.
+Les fichiers sont enregistrés dans `data/raw/open_meteo/`, dossier ignoré par Git.
+La commande ne démarre aucun service Kafka, PostgreSQL ou Airflow.
+
+```bash
+python -m irrigation_edge_ai.weather_collect \
+  --latitude 33.5731 --longitude -7.5898 \
+  --start-date 2024-06-01 --end-date 2024-06-07
+```
+
+Le cache est propre à chaque jeu de paramètres. Pour reconstruire le CSV à
+partir du JSON déjà téléchargé, sans accès réseau :
+
+```bash
+python -m irrigation_edge_ai.weather_collect \
+  --latitude 33.5731 --longitude -7.5898 \
+  --start-date 2024-06-01 --end-date 2024-06-07 --offline
+```
+
+Chaque cache contient `response.json` (réponse brute), `weather.csv` (une ligne
+par jour) et `metadata.json` (paramètres, coordonnées demandées et retournées,
+période, fuseau, unités, téléchargement UTC et checksum SHA-256). Le CSV fournit
+les températures moyenne/minimale/maximale (°C), l’humidité relative moyenne
+journalière (%) calculée depuis les valeurs horaires, les heures d’humidité
+manquantes, les précipitations (mm/jour), le vent maximal à 10 m (km/h), le
+rayonnement solaire journalier (MJ/m²/jour), l’ET0 FAO-56 (mm/jour) et
+`missing_variables`, qui liste explicitement les valeurs ou heures manquantes.
+L’API agrège ses variables journalières sur 24 heures ; l’humidité journalière
+est la moyenne des observations horaires disponibles. Le modèle ERA5 est
+une réanalyse sur grille d’environ 0,25° (~25 km), et non une observation de la
+parcelle. Ce collecteur ne demande pas d’humidité du sol.
+
+L’accès gratuit Open-Meteo est réservé à l’usage non commercial, sans garantie
+de disponibilité ; les quotas publiés sont de 600 appels/minute, 5 000/heure,
+10 000/jour et 300 000/mois. Les requêtes couvrant plus de 2 semaines ou plus de
+10 variables peuvent compter comme plusieurs appels. Vérifier les conditions et
+quotas à jour sur [la page tarifaire Open-Meteo](https://open-meteo.com/en/pricing).
+Créditer Open-Meteo et ses sources de données (licence CC BY 4.0), et signaler
+toute modification. Les données synthétiques du simulateur restent distinctes
+des données réelles de réanalyse.
+
 ## TMGROUP-21 · MLflow Tracking local
 
 Docker Compose v2 et Python 3.11 ou supérieur sont requis. Le serveur MLflow 3.18.0 est isolé du simulateur, limité à 1,5 Gio, 1 CPU et un worker. Il utilise son exécuteur local pour une instance unique, et ne démarre qu’avec le profil `mlops`. Son interface est publiée uniquement sur `127.0.0.1:5001` par défaut. L’URI depuis Ubuntu est `http://127.0.0.1:5001`; depuis un autre conteneur du projet, utilisez `http://mlflow:5000`.
