@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -51,6 +52,14 @@ class Sensor(Base):
 # 3. Mesures envoyées par les capteurs
 class Measurement(Base):
     __tablename__ = "measurements"
+    __table_args__ = (
+        UniqueConstraint(
+            "sensor_id",
+            "sequence",
+            "timestamp_utc",
+            name="uq_measurements_sensor_sequence_timestamp",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     sensor_id: Mapped[int] = mapped_column(

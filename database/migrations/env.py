@@ -1,5 +1,4 @@
 
-import os
 from logging.config import fileConfig
 
 from alembic import context
@@ -13,21 +12,10 @@ if config.config_file_name is not None:
 
 # Import des modèles SQLAlchemy pour permettre à Alembic
 # de détecter les tables et leurs modifications.
+from irrigation_edge_ai.config import get_database_url
 from irrigation_edge_ai.models import Base
 
 target_metadata = Base.metadata
-
-
-def get_database_url():
-    """Construit l'URL de connexion depuis les variables d'environnement."""
-    return URL.create(
-        drivername="postgresql+psycopg",
-        username=os.environ["POSTGRES_USER"],
-        password=os.environ["POSTGRES_PASSWORD"],
-        host=os.getenv("POSTGRES_HOST", "postgres"),
-        port=int(os.getenv("POSTGRES_PORT", "5432")),
-        database=os.environ["POSTGRES_DB"],
-    )
 
 
 def run_migrations_offline() -> None:
@@ -35,7 +23,7 @@ def run_migrations_offline() -> None:
     url = get_database_url()
 
     context.configure(
-        url=url.render_as_string(hide_password=False),
+        url=url.render_as_string(hide_password=True),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},

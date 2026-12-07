@@ -1,15 +1,41 @@
-
 import argparse
 import json
+import math
 import os
-import time
 import random
-
+import time
 from datetime import datetime, timezone
+
 from kafka import KafkaProducer
 
 
-def generate_measurement(sequence):
+def positive_count(value: str) -> int:
+    try:
+        count = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "count must be a positive integer"
+        ) from error
+    if count < 1:
+        raise argparse.ArgumentTypeError("count must be a positive integer")
+    return count
+
+
+def non_negative_interval(value: str) -> float:
+    try:
+        interval = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            "interval must be a finite non-negative number"
+        ) from error
+    if not math.isfinite(interval) or interval < 0:
+        raise argparse.ArgumentTypeError(
+            "interval must be a finite non-negative number"
+        )
+    return interval
+
+
+def generate_measurement(sequence: int) -> dict[str, object]:
     rng = random.Random(sequence)
 
     return {
@@ -24,10 +50,10 @@ def generate_measurement(sequence):
     }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--count", type=int, default=20)
-    parser.add_argument("--interval", type=float, default=0.2)
+    parser.add_argument("--count", type=positive_count, default=20)
+    parser.add_argument("--interval", type=non_negative_interval, default=0.2)
     args = parser.parse_args()
 
     producer = KafkaProducer(
@@ -40,18 +66,17 @@ def main():
     try:
         for sequence in range(1, args.count + 1):
             measurement = generate_measurement(sequence)
-
-            producer.send(
+            delivery = producer.send(
                 "irrigation-measurements",
                 value=measurement,
             )
+            delivery.get(timeout=30)
 
             print(f"Mesure envoyée : {sequence}", flush=True)
             time.sleep(args.interval)
 
         producer.flush()
         print("Envoi terminé : toutes les mesures ont été envoyées.")
-
     finally:
         producer.close()
 

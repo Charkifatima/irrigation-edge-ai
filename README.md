@@ -4,10 +4,11 @@ Prévision des besoins en irrigation par IA à l’edge — projet Master IA et 
 
 ## État du projet
 
-Le socle Python et le simulateur CPU sont disponibles sur `main`. Le simulateur produit 20 mesures synthétiques JSONL. La V0.1 intégrée vise à publier ces 20 mesures dans Kafka, les lire avec le consumer ETL et les stocker dans PostgreSQL. Ces services restent à intégrer.
+Le socle Python et le simulateur CPU produisent 20 mesures synthétiques JSONL. La pipeline V0.1 ajoute Kafka, un consumer ETL et PostgreSQL; elle est opt-in via le profil `data-pipeline`. Le serveur MLflow reste isolé derrière le profil `mlops`.
 
 - [Diagrammes et contrat de données](docs/architecture.md)
 - [CI Jenkins : Ruff et Pytest](docs/JENKINS_CI.md)
+- [Démarrage et migrations Kafka/PostgreSQL](database/migrations/README)
 - [Décisions d’architecture sur Confluence](https://dataopsfsa.atlassian.net/wiki/spaces/IRRIG/pages/5570561)
 
 ## Démo locale sur un PC de 8 Go
@@ -23,7 +24,7 @@ docker compose run --rm dev python -m unittest discover -s tests -v
 docker compose run --rm edge-sim
 ```
 
-Résultat attendu · six tests réussis, puis 20 lignes JSON et arrêt automatique. Chaque service est plafonné à 256 Mio et 1 CPU. Exécuter les commandes successivement pour limiter la charge. Les services centraux seront lancés selon l’étape de démonstration. Pour la future V0.1, seuls Kafka, PostgreSQL et le consumer seront nécessaires en plus du producteur. Le [guide Docker](docs/DOCKER.md) détaille la capture JSONL et la configuration pour Docker Snap.
+Les tests disponibles doivent réussir, puis le simulateur produit 20 lignes JSON et s’arrête automatiquement. Le service de développement et le simulateur sont plafonnés à 256 Mio et 1 CPU. Kafka et PostgreSQL sont optionnels et plafonnés respectivement à 1 Gio et 512 Mio; MLflow reste plafonné à 1,5 Gio. Exécuter les commandes successivement sur un PC de 8 Go. Le [guide Docker](docs/DOCKER.md) détaille la capture JSONL et la configuration pour Docker Snap.
 
 ### Exécution avec Python
 
