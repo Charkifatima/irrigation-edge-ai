@@ -15,5 +15,8 @@ dependencies = [
     "kafka-python>=2.0.2,<3.0",
 ]
 
+[project.optional-dependencies]
+mlflow = ["mlflow-skinny==3.18.0"]
+
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -7,6 +7,7 @@ Prévision des besoins en irrigation par IA à l’edge — projet Master IA et 
 Le socle Python et le simulateur CPU sont disponibles sur `main`. Le simulateur produit 20 mesures synthétiques JSONL. La V0.1 intégrée vise à publier ces 20 mesures dans Kafka, les lire avec le consumer ETL et les stocker dans PostgreSQL. Ces services restent à intégrer.
 
 - [Diagrammes et contrat de données](docs/architecture.md)
+- [CI Jenkins : Ruff et Pytest](docs/JENKINS_CI.md)
 - [Décisions d’architecture sur Confluence](https://dataopsfsa.atlassian.net/wiki/spaces/IRRIG/pages/5570561)
 
 ## Démo locale sur un PC de 8 Go
@@ -36,6 +37,89 @@ python -m unittest discover -s tests -v
 python -m irrigation_edge_ai.simulator --count 20 --seed 42 --interval 0
 ```
 
+### Collecte météo historique Open-Meteo
+
+Le collecteur utilise l’API historique officielle Open-Meteo et le modèle de
+réanalyse ERA5. Les coordonnées par défaut (33.5731, -7.5898, Casablanca)
+sont des coordonnées de démonstration configurables, pas celles d’une parcelle
+validée. La parcelle, sa culture et les coordonnées réelles restent à confirmer.
+Les fichiers sont enregistrés dans `data/raw/open_meteo/`, dossier ignoré par Git.
+La commande ne démarre aucun service Kafka, PostgreSQL ou Airflow.
+
+```bash
+python -m irrigation_edge_ai.weather_collect \
+  --latitude 33.5731 --longitude -7.5898 \
+  --start-date 2024-06-01 --end-date 2024-06-07
+```
+
+Le cache est propre à chaque jeu de paramètres. Pour reconstruire le CSV à
+partir du JSON déjà téléchargé, sans accès réseau :
+
+```bash
+python -m irrigation_edge_ai.weather_collect \
+  --latitude 33.5731 --longitude -7.5898 \
+  --start-date 2024-06-01 --end-date 2024-06-07 --offline
+```
+
+Chaque cache contient `response.json` (réponse brute), `weather.csv` (une ligne
+par jour) et `metadata.json` (paramètres, coordonnées demandées et retournées,
+période, fuseau, unités, téléchargement UTC et checksum SHA-256). Le CSV fournit
+les températures moyenne/minimale/maximale (°C), l’humidité relative moyenne
+journalière (%) calculée depuis les valeurs horaires, les heures d’humidité
+manquantes, les précipitations (mm/jour), le vent maximal à 10 m (km/h), le
+rayonnement solaire journalier (MJ/m²/jour), l’ET0 FAO-56 (mm/jour) et
+`missing_variables`, qui liste explicitement les valeurs ou heures manquantes.
+L’API agrège ses variables journalières sur 24 heures ; l’humidité journalière
+est la moyenne des observations horaires disponibles. Le modèle ERA5 est
+une réanalyse sur grille d’environ 0,25° (~25 km), et non une observation de la
+parcelle. Ce collecteur ne demande pas d’humidité du sol.
+
+L’accès gratuit Open-Meteo est réservé à l’usage non commercial, sans garantie
+de disponibilité ; les quotas publiés sont de 600 appels/minute, 5 000/heure,
+10 000/jour et 300 000/mois. Les requêtes couvrant plus de 2 semaines ou plus de
+10 variables peuvent compter comme plusieurs appels. Vérifier les conditions et
+quotas à jour sur [la page tarifaire Open-Meteo](https://open-meteo.com/en/pricing).
+Créditer Open-Meteo et ses sources de données (licence CC BY 4.0), et signaler
+toute modification. Les données synthétiques du simulateur restent distinctes
+des données réelles de réanalyse.
+
+## TMGROUP-21 · MLflow Tracking local
+
+Docker Compose v2 et Python 3.11 ou supérieur sont requis. Le serveur MLflow 3.18.0 est isolé du simulateur, limité à 1,5 Gio, 1 CPU et un worker. Il utilise son exécuteur local pour une instance unique, et ne démarre qu’avec le profil `mlops`. Son interface est publiée uniquement sur `127.0.0.1:5001` par défaut. L’URI depuis Ubuntu est `http://127.0.0.1:5001`; depuis un autre conteneur du projet, utilisez `http://mlflow:5000`.
+
+```bash
+docker compose --profile mlops config -q
+docker compose --profile mlops build mlflow
+docker compose --profile mlops up -d --wait mlflow
+
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[mlflow]"
+MLFLOW_TRACKING_URI=http://127.0.0.1:5001 \
+  .venv/bin/python -m irrigation_edge_ai.mlflow_smoke
+```
+
+Le client crée ou retrouve l’expérience `Irrigation-Edge-AI`, puis enregistre des paramètres, la métrique `demo_score` et `smoke-test.json`. Ces valeurs sont des données de démonstration uniquement. Le serveur utilise `mlflow==3.18.0`; l’extra client installe la version correspondante `mlflow-skinny==3.18.0`, suffisante pour accéder au serveur HTTP sans installer les dépendances des fonctions ML. Ouvrir l’interface sur <http://127.0.0.1:5001>.
+
+Pour vérifier l’intégration HTTP de façon explicite :
+
+```bash
+RUN_MLFLOW_INTEGRATION=1 \
+MLFLOW_TRACKING_URI=http://127.0.0.1:5001 \
+  .venv/bin/python -m pytest -q tests/test_mlflow_integration.py
+```
+
+Pour prouver la persistance, conserver le `run_id` affiché par le smoke test, recréer le conteneur, puis demander au même client de relire ce run et son artefact :
+
+```bash
+docker compose --profile mlops up -d --force-recreate --wait mlflow
+MLFLOW_SMOKE_RUN_ID="remplacer-par-le-run_id-affiché" \
+RUN_MLFLOW_INTEGRATION=1 \
+MLFLOW_TRACKING_URI=http://127.0.0.1:5001 \
+  .venv/bin/python -m pytest -q tests/test_mlflow_integration.py
+```
+
+Pour utiliser un autre port hôte, définir `MLFLOW_PORT` (par exemple `MLFLOW_PORT=5002 docker compose --profile mlops up -d --wait mlflow`), puis adapter `MLFLOW_TRACKING_URI`. Arrêter sans supprimer les données persistées avec `docker compose --profile mlops down` (ne pas ajouter `-v`). Les dépendances MLflow sont optionnelles et installées explicitement pour le client; les tests habituels n’ont pas besoin d’un serveur actif.
+
 ## Organisation
 
 | Chemin | Rôle |
@@ -44,6 +128,7 @@ python -m irrigation_edge_ai.simulator --count 20 --seed 42 --interval 0
 | `tests/` | Tests automatisés |
 | `data/` | Règles de gestion et dossiers de données locales |
 | `docs/CONTRIBUTING.md` | Conventions de branches, commits et revues |
+| `docs/JENKINS_CI.md` | Configuration de la CI Jenkins et intégration GitHub |
 | `.github/pull_request_template.md` | Modèle commun de Pull Request |
 | `pyproject.toml` | Métadonnées et installation du package |
 | `.gitignore` | Exclusion des environnements, secrets et données générées |
