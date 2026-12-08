@@ -42,7 +42,7 @@ pipeline {
                         "ruff==0.14.4" \
                         "pytest==8.4.2"
                     .venv/bin/python -m pip install --disable-pip-version-check \
-                        --no-build-isolation --no-deps -e .
+                        --no-build-isolation -e .
                 '''
             }
         }

@@ -1,0 +1,90 @@
+
+## Infrastructure DataOps : Kafka et PostgreSQL
+
+### Architecture
+
+Le système utilise Kafka pour transporter les mesures des capteurs
+et PostgreSQL pour les stocker.
+
+Flux de données :
+
+Python Producer → Kafka → Python Consumer → PostgreSQL
+
+### Services
+
+- PostgreSQL 16 : stockage des mesures.
+- Apache Kafka 3.9.1 : transport des messages.
+- SQLAlchemy : interaction avec PostgreSQL.
+- Alembic : gestion des migrations.
+- kafka-python : communication avec Kafka.
+
+### Démarrage
+
+La pipeline de données est isolée derrière le profil `data-pipeline`.
+Le profil `mlops` reste indépendant et conserve sa configuration MLflow.
+Le fichier `.env` est local et ignoré par Git : ne pas y mettre un mot de passe
+réutilisé ou de production.
+
+```bash
+cp .env.example .env
+# Définir POSTGRES_PASSWORD avec un mot de passe local fort dans .env.
+docker compose --profile data-pipeline config -q
+docker compose --profile data-pipeline up -d --wait postgres kafka
+```
+
+PostgreSQL est publié uniquement sur `127.0.0.1`; Kafka reste accessible
+uniquement sur le réseau Compose. PostgreSQL est limité à 512 Mio et Kafka à
+1 Gio. Les données persistent dans les volumes nommés `postgres_data` et
+`kafka_data`.
+
+### Migration et données de démonstration
+
+Appliquer le schéma avant de créer les données de démonstration :
+
+```bash
+docker compose --profile data-pipeline run --rm dev \
+  python -m alembic upgrade head
+docker compose --profile data-pipeline run --rm dev \
+  python -m irrigation_edge_ai.seed
+```
+
+### Topic Kafka
+
+Topic utilisé :
+
+`irrigation-measurements`
+
+### Lancement du Consumer
+
+Dans un premier terminal :
+
+```bash
+docker compose --profile data-pipeline run --rm dev \
+  python -m irrigation_edge_ai.consumer
+```
+
+### Envoi de mesures simulées
+
+Dans un deuxième terminal :
+
+```bash
+docker compose --profile data-pipeline run --rm dev \
+  python -m irrigation_edge_ai.producer --count 20
+```
+
+### Vérification PostgreSQL
+
+```sql
+SELECT COUNT(*) FROM measurements;
+
+SELECT *
+FROM measurements
+ORDER BY id DESC
+LIMIT 20;
+```
+
+Les messages sont validés avant insertion. Un message invalide ou un capteur
+inconnu arrête le consumer sans valider son offset; corriger la cause avant de
+le redémarrer. Après une insertion, l'offset est validé individuellement.
+Une contrainte unique sur capteur, séquence et horodatage UTC rend les rejoués
+idempotents, y compris si le producteur redémarre sa séquence.
