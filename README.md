@@ -7,6 +7,7 @@ Prévision des besoins en irrigation par IA à l’edge — projet Master IA et 
 Le socle Python et le simulateur CPU produisent 20 mesures synthétiques JSONL. La pipeline V0.1 ajoute Kafka, un consumer ETL et PostgreSQL; elle est opt-in via le profil `data-pipeline`. Le serveur MLflow reste isolé derrière le profil `mlops`.
 
 - [Diagrammes et contrat de données](docs/architecture.md)
+- [Baseline agronomique ETc et protocole d’évaluation](docs/irrigation-reference/05_baseline_agronomique.md)
 - [CI Jenkins : Ruff et Pytest](docs/JENKINS_CI.md)
 - [Démarrage et migrations Kafka/PostgreSQL](database/migrations/README)
 - [Décisions d’architecture sur Confluence](https://dataopsfsa.atlassian.net/wiki/spaces/IRRIG/pages/5570561)
