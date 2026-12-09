@@ -8,6 +8,7 @@ Le socle Python et le simulateur CPU produisent 20 mesures synthétiques JSONL. 
 
 - [Diagrammes et contrat de données](docs/architecture.md)
 - [Baseline agronomique ETc et protocole d’évaluation](docs/irrigation-reference/05_baseline_agronomique.md)
+- [Prétraitement temporel TMGROUP-17](docs/datasets/TMGROUP-17-preprocessing.md)
 - [CI Jenkins : Ruff et Pytest](docs/JENKINS_CI.md)
 - [Démarrage et migrations Kafka/PostgreSQL](database/migrations/README)
 - [Décisions d’architecture sur Confluence](https://dataopsfsa.atlassian.net/wiki/spaces/IRRIG/pages/5570561)
