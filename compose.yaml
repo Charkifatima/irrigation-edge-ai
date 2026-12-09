@@ -43,7 +43,7 @@ services:
     restart: unless-stopped
     mem_limit: 1g
     cpus: 1.0
-    pids_limit: 128
+    pids_limit: 256
     environment:
       CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
       KAFKA_NODE_ID: 1

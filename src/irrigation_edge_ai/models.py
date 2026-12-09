@@ -1,16 +1,18 @@
-
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -86,3 +88,91 @@ class Measurement(Base):
     )
 
     sensor: Mapped["Sensor"] = relationship(back_populates="measurements")
+
+
+# 4. Données météorologiques Open-Meteo (TMGROUP-39)
+class WeatherMeasurement(Base):
+    __tablename__ = "weather_measurements"
+
+    __table_args__ = (
+        Index(
+            "ix_weather_observation_date",
+            "observation_date",
+        ),
+    )
+
+    event_id: Mapped[str] = mapped_column(
+        String(64),
+        primary_key=True,
+    )
+
+    observation_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False,
+    )
+
+    ingested_at_utc: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    source: Mapped[str] = mapped_column(
+        String(150),
+        nullable=False,
+    )
+
+    model: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
+
+    latitude: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+    )
+
+    longitude: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+    )
+
+    timezone: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    collection_mode: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
+
+    data_type: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    measurements: Mapped[dict] = mapped_column(
+        JSONB,
+        nullable=False,
+    )
+
+    units: Mapped[dict] = mapped_column(
+        JSONB,
+        nullable=False,
+    )
+
+    missing_variables: Mapped[list] = mapped_column(
+        JSONB,
+        nullable=False,
+    )
+
+    climatic_deficit_mm: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
