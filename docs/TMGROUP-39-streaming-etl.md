@@ -181,7 +181,56 @@ L'intégration effective reste à vérifier.
   en temps réel.
 - Le déficit climatique n'est pas une prescription
   automatique d'irrigation.
-- La reprise après arrêt brutal reste à vérifier
-  en conditions réelles.
-- La persistance Kafka après recréation du conteneur
-  reste à vérifier.
+- La reprise après arrêt brutal du consommateur
+  a été validée le 09/12/2026 en environnement local.
+- La persistance Kafka après migration et recréation
+  du conteneur a été validée le 09/12/2026.
+
+## Validation complémentaire du 09/12/2026
+
+### Reprise après interruption brutale du consommateur
+
+- Arrêt brutal du consommateur avec docker kill.
+- Publication de 30 événements pendant son indisponibilité.
+- Offset avant reprise : 121.
+- Dernier offset disponible : 151.
+- LAG avant reprise : 30.
+- Redémarrage du consommateur et traitement des 30 messages.
+- Offset final : 151.
+- LAG final : 0.
+- PostgreSQL : 60 observations, 60 identifiants uniques.
+- Aucun doublon supplémentaire.
+
+Résultat : test de reprise après indisponibilité validé.
+
+### Correction de la persistance Kafka
+
+Problème identifié :
+Kafka utilisait /tmp/kafka-logs alors que le volume
+permanent était monté sur /var/lib/kafka/data.
+
+Correction :
+- Arrêt propre du broker Kafka.
+- Sauvegarde locale de 3,5 Mo.
+- Migration des données et métadonnées vers le volume permanent.
+- Configuration de KAFKA_LOG_DIRS dans compose.yaml.
+- Recréation du conteneur Kafka.
+
+Résultats après recréation :
+- Kafka et PostgreSQL healthy.
+- Répertoire Kafka : /var/lib/kafka/data.
+- Conservation des trois topics métier.
+- CURRENT-OFFSET : 151.
+- LOG-END-OFFSET : 151.
+- LAG : 0.
+- PostgreSQL : 60 observations uniques.
+
+Résultat : persistance après migration et recréation validée.
+
+### Limites restantes
+
+- Timeout intermittent de la commande de consultation des offsets.
+- Consultation réussie avec kafka:9092, mais stabilité à confirmer.
+- Interruption au milieu d'une transaction PostgreSQL non testée.
+- Intégration Airflow et dashboard à vérifier.
+- Revue de la Pull Request par l'équipe nécessaire.
