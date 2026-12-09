@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 mlflow = ["mlflow-skinny==3.18.0"]
+ml = ["joblib>=1.4,<2.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
