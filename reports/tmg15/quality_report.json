@@ -1,0 +1,117 @@
+{
+  "source": "datasets\\tmg14\\weather_2021_2025.csv",
+  "source_sha256": "d4e28c80d780eafde90143a30757aebba57604ece2bf8fc0e1bbb7314e1f7120",
+  "observations_source": 1826,
+  "observations_exported": 1826,
+  "rows_excluded": 0,
+  "columns_removed_all_null": [
+    "missing_variables"
+  ],
+  "imputation_applied": false,
+  "date_start": "2021-01-01",
+  "date_end": "2025-12-31",
+  "variable_coverage": {
+    "temperature_mean_c": {
+      "present": 1826,
+      "missing": 0,
+      "coverage_percent": 100.0
+    },
+    "temperature_max_c": {
+      "present": 1826,
+      "missing": 0,
+      "coverage_percent": 100.0
+    },
+    "temperature_min_c": {
+      "present": 1826,
+      "missing": 0,
+      "coverage_percent": 100.0
+    },
+    "precipitation_sum_mm": {
+      "present": 1826,
+      "missing": 0,
+      "coverage_percent": 100.0
+    },
+    "wind_speed_max_kmh": {
+      "present": 1826,
+      "missing": 0,
+      "coverage_percent": 100.0
+    },
+    "shortwave_radiation_sum_mj_m2": {
+      "present": 1826,
+      "missing": 0,
+      "coverage_percent": 100.0
+    },
+    "et0_fao_mm": {
+      "present": 1826,
+      "missing": 0,
+      "coverage_percent": 100.0
+    },
+    "relative_humidity_mean_pct": {
+      "present": 1826,
+      "missing": 0,
+      "coverage_percent": 100.0
+    },
+    "relative_humidity_hours_missing": {
+      "present": 1826,
+      "missing": 0,
+      "coverage_percent": 100.0
+    }
+  },
+  "yearly_coverage": {
+    "2021": {
+      "temperature_mean_c": 100.0,
+      "temperature_max_c": 100.0,
+      "temperature_min_c": 100.0,
+      "precipitation_sum_mm": 100.0,
+      "wind_speed_max_kmh": 100.0,
+      "shortwave_radiation_sum_mj_m2": 100.0,
+      "et0_fao_mm": 100.0,
+      "relative_humidity_mean_pct": 100.0,
+      "relative_humidity_hours_missing": 100.0
+    },
+    "2022": {
+      "temperature_mean_c": 100.0,
+      "temperature_max_c": 100.0,
+      "temperature_min_c": 100.0,
+      "precipitation_sum_mm": 100.0,
+      "wind_speed_max_kmh": 100.0,
+      "shortwave_radiation_sum_mj_m2": 100.0,
+      "et0_fao_mm": 100.0,
+      "relative_humidity_mean_pct": 100.0,
+      "relative_humidity_hours_missing": 100.0
+    },
+    "2023": {
+      "temperature_mean_c": 100.0,
+      "temperature_max_c": 100.0,
+      "temperature_min_c": 100.0,
+      "precipitation_sum_mm": 100.0,
+      "wind_speed_max_kmh": 100.0,
+      "shortwave_radiation_sum_mj_m2": 100.0,
+      "et0_fao_mm": 100.0,
+      "relative_humidity_mean_pct": 100.0,
+      "relative_humidity_hours_missing": 100.0
+    },
+    "2024": {
+      "temperature_mean_c": 100.0,
+      "temperature_max_c": 100.0,
+      "temperature_min_c": 100.0,
+      "precipitation_sum_mm": 100.0,
+      "wind_speed_max_kmh": 100.0,
+      "shortwave_radiation_sum_mj_m2": 100.0,
+      "et0_fao_mm": 100.0,
+      "relative_humidity_mean_pct": 100.0,
+      "relative_humidity_hours_missing": 100.0
+    },
+    "2025": {
+      "temperature_mean_c": 100.0,
+      "temperature_max_c": 100.0,
+      "temperature_min_c": 100.0,
+      "precipitation_sum_mm": 100.0,
+      "wind_speed_max_kmh": 100.0,
+      "shortwave_radiation_sum_mj_m2": 100.0,
+      "et0_fao_mm": 100.0,
+      "relative_humidity_mean_pct": 100.0,
+      "relative_humidity_hours_missing": 100.0
+    }
+  }
+}
