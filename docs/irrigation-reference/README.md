@@ -9,5 +9,6 @@ pour notre projet d'irrigation par IA.
 
 - Sources de données
 - Définition de la cible
+- [Baseline agronomique et protocole d’évaluation](05_baseline_agronomique.md)
 - Données de référence
 - Risques et limitations

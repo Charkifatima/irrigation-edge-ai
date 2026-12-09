@@ -154,8 +154,13 @@ Version : V0.1
 
 Statut : variable cible proposée. Méthode de construction des labels définie conceptuellement. Données nécessaires et paramètres agronomiques restant à valider.
 
-## 9. Statut
+## 11. Baseline reproductible
 
-Version : V0.1
+Une première baseline exécutable génère un proxy quotidien pour la tomate,
+avec coefficients Kc, calendrier, pluie efficace, stockage du sol, conversion
+en litres et comparaison avec la persistance. Les hypothèses, les métriques
+face au proxy uniquement et les limites sont documentées dans
+[05 – Baseline agronomique et protocole d’évaluation](05_baseline_agronomique.md).
 
-Statut : définition proposée, validation agronomique nécessaire.
+Ce proxy ne remplace pas des mesures d’irrigation réelles et ses hypothèses de
+culture et de sol doivent être validées avant tout usage opérationnel.
