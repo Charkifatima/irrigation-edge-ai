@@ -5,19 +5,21 @@ from __future__ import annotations
 import argparse
 import csv
 from datetime import date, timedelta
-import importlib.util
 import json
+import logging
 import math
-import os
 from pathlib import Path
 import platform
+import subprocess
 import sys
 import time
 from typing import Any, Mapping, Sequence
 
 import numpy as np
 
+from .experiment_tracking import log_training_runs
 from .temporal_preprocessing import (
+    FEATURE_SCHEMA_VERSION,
     TARGET_COLUMN,
     TemporalPreprocessingError,
     load_weather_dataset,
@@ -30,11 +32,13 @@ TARGET = TARGET_COLUMN
 SEED = 42
 DEFAULT_INPUT = Path("datasets/tmg14/weather_2021_2025.csv")
 DEFAULT_PREPROCESSING_DIR = Path("data/processed/tmg17")
-FEATURE_SCHEMA_VERSION = 2
 
 
 class ModelingError(Exception):
     """Invalid input or unavailable optional dependency for model training."""
+
+
+logger = logging.getLogger(__name__)
 
 
 def _scores(actual: Sequence[float], predicted: Sequence[float]) -> dict[str, float]:
@@ -116,64 +120,34 @@ def _write_json(path: Path, payload: Mapping[str, object]) -> None:
         destination.write("\n")
 
 
-def _log_mlflow(
-    run_metrics: Mapping[str, object],
-    metrics_path: Path,
-    output_dir: Path,
-    tracking_uri: str | None,
-) -> str:
-    """Log persisted local results if MLflow is installed and reachable."""
-    if importlib.util.find_spec("mlflow") is None:
-        return "not_installed"
-
-    import mlflow
-    from mlflow.exceptions import MlflowException
-
-    local_uri = (output_dir / "mlruns").resolve().as_uri()
+def _git_commit() -> str | None:
     try:
-        mlflow.set_tracking_uri(
-            tracking_uri or os.environ.get("MLFLOW_TRACKING_URI") or local_uri
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
-        mlflow.set_experiment("Irrigation-Proxy-Forecasting")
-        bounds = run_metrics["splits"]["bounds"]
-        metrics = run_metrics["validation_metrics"]
-        for model_name in (
-            "linear_regression",
-            "random_forest",
-            "gradient_boosting",
-        ):
-            result = metrics[model_name]
-            with mlflow.start_run(run_name=str(model_name)):
-                mlflow.log_params(
-                    {
-                        "model": model_name,
-                        "seed": run_metrics["seed"],
-                        "training_bounds": ",".join(bounds["train"]),
-                        "validation_bounds": ",".join(bounds["validation"]),
-                        "test_bounds_reserved": ",".join(bounds["test"]),
-                        "feature_schema_version": run_metrics["feature_schema_version"],
-                    }
-                )
-                mlflow.log_metrics(
-                    {
-                        key: float(result[key])
-                        for key in (
-                            "mae_mm_day",
-                            "rmse_mm_day",
-                            "fit_seconds",
-                            "predict_seconds",
-                        )
-                    }
-                )
-                mlflow.log_artifact(str(metrics_path), artifact_path="reports")
-        return f"logged:{mlflow.get_tracking_uri()}"
-    except (MlflowException, OSError) as exc:
-        print(
-            f"Avertissement: MLflow indisponible ({exc}); "
-            f"les résultats locaux restent dans {metrics_path}.",
-            file=sys.stderr,
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("Commit Git indisponible pour les métadonnées du run: %s", exc)
+        return None
+    return result.stdout.strip()
+
+
+def _git_dirty() -> bool | None:
+    try:
+        result = subprocess.run(
+            ["git", "status", "--porcelain"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
-        return f"failed:{exc}"
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("État du dépôt Git indisponible pour les métadonnées: %s", exc)
+        return None
+    return bool(result.stdout.strip())
 
 
 def train(
@@ -253,6 +227,12 @@ def train(
     metadata: dict[str, object] = {
         "target": TARGET,
         "target_status": "agronomic proxy; not measured field irrigation",
+        "proxy": {
+            "name": TARGET,
+            "type": "agronomic_proxy",
+            "version": "TMGROUP-18",
+            "unit": "mm/jour",
+        },
         "proxy_reference": {
             "mae_mm_day": 0.0,
             "rmse_mm_day": 0.0,
@@ -274,22 +254,8 @@ def train(
         },
         "seed": seed,
         "model_parameters": {
-            "linear_regression": (
-                "sklearn LinearRegression on TMGROUP-17 preprocessed features"
-            ),
-            "random_forest": {
-                "n_estimators": 100,
-                "max_depth": 5,
-                "min_samples_leaf": 3,
-                "n_jobs": 1,
-                "random_state": seed,
-            },
-            "gradient_boosting": {
-                "n_estimators": 80,
-                "learning_rate": 0.05,
-                "max_depth": 2,
-                "random_state": seed,
-            },
+            model_name: model.get_params(deep=False)
+            for model_name, model in candidates.items()
         },
         "versions": {
             "scikit_learn": sklearn.__version__,
@@ -298,14 +264,18 @@ def train(
             "joblib": joblib.__version__,
         },
         "runtime": {"python": platform.python_version()},
+        "git_commit": _git_commit(),
+        "git_dirty": _git_dirty(),
         "input": {
             "path": str(input_path),
+            "origin": prepared.metadata["source_path"],
             "sha256": prepared.metadata["source_sha256"],
             "rows": len(weather_rows),
             "date_start": min(input_dates).isoformat(),
             "date_end": max(input_dates).isoformat(),
         },
         "area_m2": area_m2,
+        "preprocessing_metadata": prepared.metadata,
         "splits": {
             "bounds": prepared.metadata["bounds"],
             "rows": counts,
@@ -365,7 +335,12 @@ def train(
         selected_model_path,
     )
 
-    tracking_result = _log_mlflow(metadata, metrics_path, output_dir, tracking_uri)
+    tracking_result = log_training_runs(
+        metadata,
+        output_dir,
+        preprocessing_dir,
+        tracking_uri,
+    )
     metadata["mlflow"] = tracking_result
     _write_json(metrics_path, metadata)
     _write_report(output_dir / "validation_report.md", metadata)
@@ -557,6 +532,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Modèle retenu: {result['selected_model']}")
             print(f"Métriques locales: {args.output_dir / 'run_metrics.json'}")
             print(f"Modèle local: {args.output_dir / 'selected_model.joblib'}")
+            tracking = result["mlflow"]
+            print(f"Tracking MLflow: {tracking['status']} ({tracking['tracking_uri']})")
+            for name, run in tracking["runs"].items():
+                if run["run_id"] is not None:
+                    print(f"Run MLflow {name}: {run['run_id']}")
+                else:
+                    print(f"Fallback local {name}: {run['fallback_json']}")
             for name, metrics in result["validation_metrics"].items():
                 print(
                     f"{name}: MAE={metrics['mae_mm_day']:.4f}, "

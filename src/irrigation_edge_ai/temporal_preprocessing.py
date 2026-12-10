@@ -25,6 +25,7 @@ from .weather_features import FEATURE_COLUMNS, build_weather_features
 DEFAULT_SOURCE = Path("datasets/tmg14/weather_2021_2025.csv")
 DEFAULT_OUTPUT = Path("data/processed/tmg17")
 TARGET_COLUMN = "net_irrigation_proxy_mm_day"
+FEATURE_SCHEMA_VERSION = 2
 TRAIN_BOUNDS = (date(2021, 1, 1), date(2023, 12, 31))
 VALIDATION_BOUNDS = (date(2024, 1, 1), date(2024, 12, 31))
 TEST_BOUNDS = (date(2025, 1, 1), date(2025, 12, 31))
@@ -377,6 +378,7 @@ def run_preprocessing(
         "horizon_days": 1,
         "issue_date_column": "issue_date",
         "target_date_column": "target_date",
+        "feature_schema_version": FEATURE_SCHEMA_VERSION,
         "availability_delay_days": 0,
         "bounds": bounds,
         "partition_counts": counts,
@@ -420,6 +422,7 @@ def run_preprocessing(
     joblib.dump(pipeline, output_dir / "preprocessing_pipeline.joblib")
     _write_json(output_dir / "variable_schema.json", {
         "feature_names": list(feature_names),
+        "schema_version": FEATURE_SCHEMA_VERSION,
         "target": "net_irrigation_proxy_mm_day",
         "target_unit": "mm/jour",
         "target_type": "proxy agronomique",
