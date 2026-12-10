@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -6,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from irrigation_edge_ai.temporal_preprocessing import (
+    FEATURE_SCHEMA_VERSION,
     build_examples,
     build_preprocessor,
     create_temporal_splits,
@@ -114,9 +116,17 @@ class TemporalPreprocessingTests(unittest.TestCase):
             processed = output / "processed"
             result = run_preprocessing(source, processed)
             loaded = load_preprocessing(processed)
+            schema = json.loads(
+                (processed / "variable_schema.json").read_text(encoding="utf-8")
+            )
             self.assertEqual(result.X_train.shape[0], result.y_train.shape[0])
             self.assertEqual(loaded["X_train"].shape, result.X_train.shape)
             self.assertIn("pipeline", loaded)
+            self.assertEqual(schema["schema_version"], FEATURE_SCHEMA_VERSION)
+            self.assertEqual(
+                loaded["metadata"]["feature_schema_version"],
+                FEATURE_SCHEMA_VERSION,
+            )
 
     def test_reproducibility_of_pipeline(self):
         feature_names = [name for name in FEATURE_COLUMNS if name != "season"] + ["season"]
