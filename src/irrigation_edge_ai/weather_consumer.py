@@ -38,10 +38,14 @@ def persist_event(engine, data):
         index_elements=["event_id"]
     )
 
+    statement = statement.returning(
+        WeatherMeasurement.event_id
+    )
+
     with engine.begin() as connection:
         result = connection.execute(statement)
 
-        return result.rowcount == 1
+        return result.scalar_one_or_none() is not None
 
 
 # 2. Confirmer le traitement du message Kafka
