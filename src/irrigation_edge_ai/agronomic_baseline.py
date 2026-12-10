@@ -208,6 +208,7 @@ def generate_proxy(
     area_m2: float = 10_000,
     calendar: CropCalendar = CALENDAR,
     soil: SoilProfile = SOIL,
+    allow_incomplete_seasons: bool = False,
 ) -> list[dict[str, object]]:
     """Generate seasonal tomato proxy labels and daily water-balance fields."""
     if not math.isfinite(area_m2) or area_m2 <= 0:
@@ -234,12 +235,24 @@ def generate_proxy(
             planting_date + timedelta(days=index)
             for index in range(calendar.total_days)
         ]
+        if allow_incomplete_seasons:
+            latest_available_date = max(
+                day for day in weather_by_date if day.year == year
+            )
+            season_dates = [
+                day for day in season_dates if day <= latest_available_date
+            ]
         missing_dates = [
             day.isoformat() for day in season_dates if day not in weather_by_date
         ]
-        if missing_dates:
+        if missing_dates and not allow_incomplete_seasons:
             raise BaselineInputError(
                 f"Saison {year} incomplète; "
+                f"première date manquante: {missing_dates[0]}."
+            )
+        if missing_dates:
+            raise BaselineInputError(
+                f"Saison {year} discontinue; "
                 f"première date manquante: {missing_dates[0]}."
             )
 
