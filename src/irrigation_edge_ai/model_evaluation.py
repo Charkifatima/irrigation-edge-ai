@@ -16,6 +16,8 @@ import numpy as np
 from .temporal_preprocessing import (
     TARGET_COLUMN,
     TemporalPreprocessingError,
+    build_examples,
+    load_weather_dataset,
     run_preprocessing,
 )
 
@@ -58,7 +60,17 @@ def proxy_persistence_predictions(
     proxy_by_target_date = {
         row["target_date"]: float(row[TARGET_COLUMN]) for row in all_rows
     }
-    return [proxy_by_target_date.get(row["issue_date"], 0.0) for row in test_rows]
+    predictions = []
+    for row in test_rows:
+        issue_date = row["issue_date"]
+        try:
+            predictions.append(proxy_by_target_date[issue_date])
+        except KeyError as exc:
+            raise EvaluationError(
+                "Aucune observation de persistance disponible pour la date "
+                f"d'émission {issue_date}."
+            ) from exc
+    return predictions
 
 
 def _raw_matrix(
@@ -148,7 +160,7 @@ def evaluate_test(
     if not test_rows:
         raise EvaluationError("Le split test 2025 est vide.")
 
-    all_rows = (*prepared.splits.train, *prepared.splits.validation, *test_rows)
+    persistence_history = build_examples(load_weather_dataset(input_path))
     feature_names = prepared.feature_names
     actual = [float(row[TARGET_COLUMN]) for row in test_rows]
 
@@ -164,7 +176,9 @@ def evaluate_test(
     selected_prediction = [
         max(0.0, float(value)) for value in artifact["model"].predict(test_matrix)
     ]
-    persistence_prediction = proxy_persistence_predictions(test_rows, all_rows)
+    persistence_prediction = proxy_persistence_predictions(
+        test_rows, persistence_history
+    )
 
     selected_metrics = regression_metrics(actual, selected_prediction)
     persistence_metrics = regression_metrics(actual, persistence_prediction)
@@ -268,7 +282,7 @@ def evaluate_test(
 
     predictions_path = output_dir / "test_predictions.csv"
     with predictions_path.open("w", encoding="utf-8", newline="") as destination:
-        writer = csv.writer(destination)
+        writer = csv.writer(destination, lineterminator="\n")
         writer.writerow(
             [
                 "issue_date",

@@ -2,10 +2,20 @@
 
 ## Règle de sélection
 
-TMGROUP-19 sélectionne sur la validation 2024 le candidat ayant la plus petite
-MAE en mm/jour. La règle est gelée avant toute lecture du test 2025. Le test
-2025 est réservé à une unique évaluation finale du modèle, sans
+TMGROUP-19 sélectionne, parmi les candidats de machine learning (régression
+linéaire, Random Forest et Gradient Boosting), celui ayant la plus petite MAE
+en mm/jour sur la validation 2024. La persistance est une référence distincte,
+pas un candidat de sélection. La règle est gelée avant toute lecture du test
+2025. Le test 2025 est réservé à une unique évaluation finale du modèle, sans
 réajustement et sans comparaison utilisée pour modifier le gagnant.
+
+Random Forest a été retenu parce qu'il obtient la plus faible MAE parmi les
+candidats ML (0,178861 mm/jour). La persistance a toutefois une MAE plus basse
+sur la validation 2024 (0,172174 contre 0,178861) et sur le test 2025
+(0,189305 contre 0,200008). Random Forest obtient un RMSE légèrement meilleur
+sur ces deux périodes : 0,383115 contre 0,393128 en validation et 0,469461
+contre 0,479064 au test. Les résultats du test sont descriptifs et n'ont pas
+servi à choisir le modèle.
 
 Les candidats sont comparés à deux références :
 

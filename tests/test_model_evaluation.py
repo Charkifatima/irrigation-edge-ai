@@ -44,6 +44,18 @@ class ModelEvaluationTests(unittest.TestCase):
             [4.25],
         )
 
+    def test_persistence_rejects_missing_issue_date_observation(self):
+        test_rows = [{"issue_date": date(2025, 6, 6)}]
+        all_rows = [
+            {
+                "target_date": date(2025, 6, 5),
+                "net_irrigation_proxy_mm_day": 4.25,
+            }
+        ]
+
+        with self.assertRaisesRegex(EvaluationError, "2025-06-06"):
+            proxy_persistence_predictions(test_rows, all_rows)
+
     def test_group_metrics_preserve_effective_counts(self):
         grouped = _group_metrics(
             [1.0, 1.0, 3.0],

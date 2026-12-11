@@ -7,7 +7,7 @@
 - Lignes test: 364
 - Cible: `net_irrigation_proxy_mm_day` (agronomic proxy; not measured field irrigation)
 - Culture: tomate démonstrative; point ERA5 unique Aït Melloul
-- Snapshot SHA-256: `d4e28c80d780eafde90143a30757aebba57604ece2bf8fc0e1bbb7314e1f7120`
+- Snapshot SHA-256: `5d659f935a76dd03627d75345395aa0408e4a1a4c90a60e10241a67ddb3bf7d1`
 
 | Référence / modèle | MAE (mm/jour) | RMSE (mm/jour) | Biais (mm/jour) | Lignes |
 |---|---:|---:|---:|---:|

@@ -116,6 +116,12 @@ Python 3.14.3, scikit-learn 1.10.0, NumPy 2.5.5, SciPy 1.18.1 et joblib
 exemples de test gelé. Toutes les métriques ci-dessous sont des erreurs face
 au proxy agronomique uniquement :
 
+L'empreinte historique ci-dessus correspond au même CSV sérialisé avec des
+fins de ligne CRLF. Le fichier versionné est en LF et son SHA-256 est
+`5d659f935a76dd03627d75345395aa0408e4a1a4c90a60e10241a67ddb3bf7d1`.
+Les valeurs du CSV sont identiques; les rapports TMGROUP-20 sont régénérés à
+partir du fichier versionné.
+
 | Référence / modèle | Lignes validation | MAE (mm/jour) | RMSE (mm/jour) | Fit + prédiction CPU (s) |
 |---|---:|---:|---:|---:|
 | Générateur agronomique (identité; météo réalisée) | 365 | 0,000000 | 0,000000 | n/a |

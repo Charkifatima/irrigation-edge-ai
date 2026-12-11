@@ -9,22 +9,22 @@
       "rmse_mm_day": 0.3931281527728185
     },
     "linear_regression": {
-      "mae_mm_day": 0.6359704847248229,
-      "rmse_mm_day": 0.9552907742834341,
-      "fit_seconds": 0.02026389999082312,
-      "predict_seconds": 0.0010941000073216856
+      "mae_mm_day": 0.6359704847248222,
+      "rmse_mm_day": 0.955290774283434,
+      "fit_seconds": 0.012231733002408873,
+      "predict_seconds": 0.0006318550003925338
     },
     "random_forest": {
       "mae_mm_day": 0.1788611882738506,
       "rmse_mm_day": 0.3831146393112192,
-      "fit_seconds": 0.48903499997686595,
-      "predict_seconds": 0.01755270001012832
+      "fit_seconds": 0.7774678100031451,
+      "predict_seconds": 0.0209582049974415
     },
     "gradient_boosting": {
       "mae_mm_day": 0.3196067096038614,
       "rmse_mm_day": 0.5132942967019964,
-      "fit_seconds": 0.31261110003106296,
-      "predict_seconds": 0.0007298999698832631
+      "fit_seconds": 0.47113155299666687,
+      "predict_seconds": 0.0016129900031955913
     }
   },
   "target": {
@@ -36,7 +36,7 @@
   },
   "dataset": {
     "input": "datasets/tmg14/weather_2021_2025.csv",
-    "sha256": "d4e28c80d780eafde90143a30757aebba57604ece2bf8fc0e1bbb7314e1f7120",
+    "sha256": "5d659f935a76dd03627d75345395aa0408e4a1a4c90a60e10241a67ddb3bf7d1",
     "rows_total": 1823,
     "rows_test": 364,
     "test_bounds": [
