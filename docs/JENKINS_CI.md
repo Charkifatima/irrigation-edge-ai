@@ -21,7 +21,7 @@ L’architecture retenue ajoute un agent SSH Python isolé, sans remplacer, arr�
 Le [`Jenkinsfile`](../Jenkinsfile) est une Declarative Pipeline. Elle cible le label `irrigation-python` pour exécuter les builds hors du contrôleur et utilise `checkout scm` pour récupérer le commit sélectionné par Jenkins ; aucune branche n’est codée en dur.
 
 1. **Checkout** — récupère le commit fourni par la configuration SCM du job.
-2. **Setup Python** — sélectionne Python 3.11 ou `python3` (qui doit être 3.11+), crée `.venv`, installe les versions CI figées (`pip` 25.3, `setuptools` 80.9.0, Ruff 0.14.4 et Pytest 8.4.2), puis installe le projet sans dépendances runtime supplémentaires.
+2. **Setup Python** — sélectionne Python 3.11 ou `python3` (qui doit être 3.11+), crée `.venv`, installe les versions CI figées (`pip` 25.3, `setuptools` 80.9.0, Ruff 0.14.4 et Pytest 8.4.2), puis installe le projet avec l’extra `registry` (`.[registry]`). MLflow est requis par le test unitaire qui vérifie l’appel d’enregistrement du modèle; aucun serveur MLflow n’est démarré par la CI.
 3. **Lint** — exécute `ruff check src tests`. Toute erreur Ruff fait échouer le build.
 4. **Tests** — `python -m pytest` collecte également les tests `unittest` et écrit `reports/pytest.xml` au format JUnit.
 5. **Publication** — le plugin JUnit affiche les résultats dans Jenkins. Si les tests échouent, le bloc `post` publie tout de même le XML généré. L’absence de rapport après des tests réussis est une erreur.
@@ -123,7 +123,7 @@ Depuis la racine du dépôt, avec Python 3.11+ :
 ```bash
 python3.11 -m venv .venv
 .venv/bin/python -m pip install "pip==25.3" "setuptools==80.9.0" "ruff==0.14.4" "pytest==8.4.2"
-.venv/bin/python -m pip install --no-build-isolation --no-deps -e .
+.venv/bin/python -m pip install --no-build-isolation -e ".[registry]"
 .venv/bin/ruff check src tests
 mkdir -p reports
 .venv/bin/python -m pytest -q tests --junitxml=reports/pytest.xml
@@ -165,7 +165,7 @@ Le build Jenkins valide Ruff et Pytest sur le checkout réel et publie `reports/
 
 ## PC avec 8 Go de RAM
 
-La CI n’appelle que Python, Ruff et les tests unitaires : aucun service applicatif, conteneur de base de données ou calcul GPU n’est requis. Le contrôleur existant est déjà limité à 1 Gio et 1 CPU ; l’agent ajoute au maximum 512 Mio et 1 CPU, avec un seul exécuteur. Éviter les builds simultanés non nécessaires sur cette machine.
+La CI installe les dépendances Python de l’extra `registry` (dont MLflow) et exécute Ruff et les tests unitaires : aucun serveur MLflow, service applicatif, conteneur de base de données ou calcul GPU n’est requis. L’intégration Registry réelle reste opt-in et n’est pas lancée par Jenkins. Le contrôleur existant est déjà limité à 1 Gio et 1 CPU ; l’agent ajoute au maximum 512 Mio et 1 CPU, avec un seul exécuteur. Éviter les builds simultanés non nécessaires sur cette machine.
 
 ### Retour arrière et limitations
 
