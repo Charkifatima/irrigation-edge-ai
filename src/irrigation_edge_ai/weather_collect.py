@@ -611,6 +611,17 @@ def main(argv: list[str] | None = None) -> int:
     print(f"JSON brut : {result.raw_json_path}")
     print(f"CSV : {result.csv_path}")
     print(f"Métadonnées : {result.metadata_path}")
+    from irrigation_edge_ai.cache_quality import check_cache_freshness
+
+    quality = check_cache_freshness(result.metadata_path)
+    print(f"Qualité du cache : {quality}")
+
+    if quality["status"] != "fresh":
+        print(
+            "AVERTISSEMENT : fraîcheur du téléchargement non garantie.",
+            file=sys.stderr,
+        )
+
     print(f"Lignes : {result.row_count}")
     print(f"Période obtenue : {result.period_start} à {result.period_end}")
     if result.missing_counts:
