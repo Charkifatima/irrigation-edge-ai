@@ -104,6 +104,10 @@ MLFLOW_TRACKING_URI=http://127.0.0.1:5001 \
 
 Le client crée ou retrouve l’expérience `Irrigation-Edge-AI`, puis enregistre des paramètres, la métrique `demo_score` et `smoke-test.json`. Ces valeurs sont des données de démonstration uniquement. Le serveur utilise `mlflow==3.18.0`; l’extra client installe la version correspondante `mlflow-skinny==3.18.0`, suffisante pour accéder au serveur HTTP sans installer les dépendances des fonctions ML. Ouvrir l’interface sur <http://127.0.0.1:5001>.
 
+Le suivi d'expériences n'est pas le Model Registry. Pour enregistrer des
+versions MLflow chargeables, gérer les alias et effectuer un rollback
+contrôlé, consulter le [guide TMGROUP-42](docs/mlops/TMGROUP-42-model-registry.md).
+
 Pour vérifier l’intégration HTTP de façon explicite :
 
 ```bash
