@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from irrigation_edge_ai import model_registry
 from irrigation_edge_ai.temporal_preprocessing import (
@@ -22,6 +23,7 @@ class FakeMlflowError(Exception):
     def __init__(self, message: str, *, error_code: str) -> None:
         super().__init__(message)
         self.error_code = error_code
+        self.json = {"message": message}
 
 
 def _training_metadata(seed: int = 42) -> dict[str, object]:
@@ -113,7 +115,9 @@ class FakeRegistryClient:
             },
         )
 
-    def create_model_version(self, name, source, run_id=None, tags=None):
+    def create_model_version(
+        self, name, source, run_id=None, tags=None, model_id=None
+    ):
         number = str(
             1 + sum(version.name == name for version in self.versions.values())
         )
@@ -126,6 +130,7 @@ class FakeRegistryClient:
             status_message=None,
             creation_timestamp=123,
             tags=dict(tags or {}),
+            model_id=model_id,
         )
         self.versions[(name, number)] = version
         return version
@@ -209,7 +214,8 @@ def _register(
             "_log_registry_model",
             return_value=(
                 f"package-{run_id}",
-                f"runs:/package-{run_id}/registry_model",
+                f"models:/m-{run_id}",
+                f"m-{run_id}",
             ),
         ),
         patch.object(model_registry, "_load_sklearn_model", return_value=FakeModel()),
@@ -240,7 +246,69 @@ class ModelRegistryTests(unittest.TestCase):
             len(first["tags"]["feature_schema_sha256"]),
             64,
         )
-        self.assertTrue(first["source"].startswith("runs:/package-training-42/"))
+        self.assertEqual(first["source"], "models:/m-training-42")
+        self.assertEqual(
+            self.client.versions[(self.name, "1")].model_id,
+            "m-training-42",
+        )
+
+    def test_log_model_keeps_skops_and_returns_mlflow_model_identity(self) -> None:
+        import mlflow
+        import mlflow.sklearn
+
+        model_info = SimpleNamespace(
+            model_uri="models:/m-returned-by-mlflow",
+            artifact_path=(
+                "mlflow-artifacts:/0/models/m-returned-by-mlflow/artifacts"
+            ),
+            model_id="m-returned-by-mlflow",
+        )
+        run_context = MagicMock()
+        run_context.__enter__.return_value = SimpleNamespace(
+            info=SimpleNamespace(run_id="packaging-run")
+        )
+        provenance = {
+            "feature_names_json": json.dumps(list(FEATURE_COLUMNS)),
+            "source_training_run_id": "training-run",
+            "dataset_sha256": DATASET_SHA256,
+            "algorithm": "random_forest",
+            "seed": "42",
+            "git_commit": GIT_COMMIT,
+        }
+
+        with (
+            patch.object(mlflow, "set_tracking_uri"),
+            patch.object(mlflow, "start_run", return_value=run_context),
+            patch.object(
+                mlflow.sklearn,
+                "log_model",
+                return_value=model_info,
+            ) as log_model,
+        ):
+            result = model_registry._log_registry_model(
+                FakeModel(),
+                tracking_uri="http://tracking.test:5001",
+                registered_model_name=f"{self.name}-experimental",
+                provenance=provenance,
+            )
+
+        self.assertEqual(
+            result,
+            (
+                "packaging-run",
+                "models:/m-returned-by-mlflow",
+                "m-returned-by-mlflow",
+            ),
+        )
+        self.assertEqual(
+            log_model.call_args.kwargs["serialization_format"],
+            "skops",
+        )
+        self.assertEqual(
+            log_model.call_args.kwargs["skops_trusted_types"],
+            ["numpy.dtype", "sklearn.tree._tree.Tree"],
+        )
+        self.assertIn("skops", log_model.call_args.kwargs["pip_requirements"])
 
     def test_candidate_requires_actual_version_and_promotion_approval(self) -> None:
         registered = _register(self.client, "training-42")
@@ -377,6 +445,24 @@ class ModelRegistryTests(unittest.TestCase):
                 registered_model_name=self.name,
                 client=self.client,
             )
+
+    def test_missing_alias_response_from_mlflow_3_is_treated_as_unset(self) -> None:
+        self.client.get_model_version_by_alias = MagicMock(
+            side_effect=FakeMlflowError(
+                "Registered model alias candidate not found.",
+                error_code="INVALID_PARAMETER_VALUE",
+            )
+        )
+        self.assertIsNone(
+            model_registry._alias_version(self.client, self.name, "candidate")
+        )
+
+        self.client.get_model_version_by_alias.side_effect = FakeMlflowError(
+            "Alias lookup rejected for another reason.",
+            error_code="INVALID_PARAMETER_VALUE",
+        )
+        with self.assertRaisesRegex(model_registry.RegistryError, "Impossible"):
+            model_registry._alias_version(self.client, self.name, "candidate")
 
     def test_training_run_must_be_finished_and_versions_are_inspectable(self) -> None:
         registered = _register(self.client, "training-42")

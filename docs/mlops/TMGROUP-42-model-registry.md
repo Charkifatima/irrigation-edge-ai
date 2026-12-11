@@ -15,6 +15,11 @@ avec `mlflow.sklearn.log_model`. Le modèle Registry contient un fichier
 24 colonnes. Les colonnes numériques conservent leur ordre, `season` reste une
 catégorie texte, et la sortie est un nombre en mm/jour.
 
+Avec MLflow 3.x, la publication utilise directement `model_uri` et `model_id`
+retournés par `log_model`; `artifact_path` n'est pas un chemin relatif au run.
+La sérialisation utilise `skops==0.16.0` avec une liste explicite de types de
+confiance, sans repli automatique sur pickle.
+
 Le modèle prédit `net_irrigation_proxy_mm_day`, un proxy agronomique simulé,
 pas une mesure terrain ni un conseil certifié. La sélection des modèles
 d'entraînement ne consulte que les métriques de validation 2024; le test 2025
@@ -31,7 +36,7 @@ le test d'intégration sont strictement non-production.
 Le projet utilise MLflow serveur `3.18.0`, client Registry complet
 `mlflow==3.18.0`, scikit-learn et joblib. L'extra existant `.[mlflow]` reste
 le client léger de tracking; `.[registry]` installe les dépendances
-nécessaires pour produire et charger un MLflow Model.
+nécessaires pour produire et charger un MLflow Model, dont `skops==0.16.0`.
 
 Depuis la racine du dépôt, démarrer seulement le profil MLflow :
 

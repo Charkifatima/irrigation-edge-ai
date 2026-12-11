@@ -20,9 +20,12 @@ from irrigation_edge_ai.modeling import DEFAULT_INPUT, train
 )
 class ModelRegistryIntegrationTests(unittest.TestCase):
     def test_two_real_versions_candidate_inference_and_demo_rollback(self) -> None:
+        import mlflow
+        from mlflow.artifacts import download_artifacts
         from mlflow.tracking import MlflowClient
 
         tracking_uri = os.environ.get("MLFLOW_TRACKING_URI", DEFAULT_TRACKING_URI)
+        mlflow.set_tracking_uri(tracking_uri)
         client = MlflowClient(tracking_uri=tracking_uri)
         suffix = uuid.uuid4().hex[:8]
         registered_model_name = f"irrigation-j1-proxy-{suffix}-experimental"
@@ -73,6 +76,25 @@ class ModelRegistryIntegrationTests(unittest.TestCase):
                 [item["seed"] for item in versions],
                 ["42", "43"],
             )
+            for registration, (seed, run_id, _) in zip(
+                registrations, runs, strict=True
+            ):
+                version = client.get_model_version(
+                    registered_model_name, registration["version"]
+                )
+                self.assertEqual(version.status, "READY")
+                self.assertEqual(version.tags["seed"], str(seed))
+                self.assertEqual(version.tags["source_training_run_id"], run_id)
+                self.assertEqual(version.tags["integrity"], "verified")
+                artifact_dir = download_artifacts(
+                    artifact_uri=registration["source"],
+                    dst_path=str(
+                        root / f"registry-version-{registration['version']}"
+                    ),
+                    tracking_uri=tracking_uri,
+                )
+                self.assertTrue((Path(artifact_dir) / "MLmodel").is_file())
+                self.assertTrue((Path(artifact_dir) / "model.skops").is_file())
 
             candidate_version = registrations[1]["version"]
             model_registry.set_candidate(
@@ -120,6 +142,22 @@ class ModelRegistryIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(rollback["version"], registrations[0]["version"])
             self.assertTrue(rollback["audit_run_id"])
+            self.assertEqual(
+                str(
+                    client.get_model_version_by_alias(
+                        registered_model_name, "candidate"
+                    ).version
+                ),
+                candidate_version,
+            )
+            self.assertEqual(
+                str(
+                    client.get_model_version_by_alias(
+                        registered_model_name, "champion"
+                    ).version
+                ),
+                registrations[0]["version"],
+            )
             after = model_registry.predict_champion(
                 DEFAULT_INPUT,
                 date(2024, 6, 5),

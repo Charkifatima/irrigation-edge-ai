@@ -49,6 +49,7 @@ class MlflowClientProtocol(Protocol):
         source: str,
         run_id: str | None = None,
         tags: dict[str, str] | None = None,
+        model_id: str | None = None,
     ) -> Any: ...
 
     def get_model_version(self, name: str, version: str) -> Any: ...
@@ -363,7 +364,7 @@ def _log_registry_model(
     tracking_uri: str,
     registered_model_name: str,
     provenance: Mapping[str, str],
-) -> tuple[str, str]:
+) -> tuple[str, str, str | None]:
     try:
         import mlflow
         import mlflow.sklearn
@@ -419,14 +420,25 @@ def _log_registry_model(
             signature=signature,
             input_example=input_example,
             metadata=model_metadata,
+            serialization_format="skops",
+            skops_trusted_types=[
+                "numpy.dtype",
+                "sklearn.tree._tree.Tree",
+            ],
             pip_requirements=[
                 f"scikit-learn=={sklearn.__version__}",
                 f"pandas=={pd.__version__}",
+                "skops",
             ],
         )
         run_id = packaging_run.info.run_id
-    artifact_path = getattr(model_info, "artifact_path", None) or "registry_model"
-    return run_id, f"runs:/{run_id}/{artifact_path}"
+    model_uri = getattr(model_info, "model_uri", None)
+    if not isinstance(model_uri, str) or not model_uri:
+        raise RegistryError("MLflow n'a pas retourné d'URI pour le modèle loggé.")
+    model_id = getattr(model_info, "model_id", None)
+    if model_id is not None:
+        model_id = _nonempty(model_id, "model_id")
+    return run_id, model_uri, model_id
 
 
 def _ready_version(
@@ -492,7 +504,7 @@ def register_trained_run(
         registry_environment=environment,
     )
     uri = _tracking_uri(tracking_uri)
-    packaging_run_id, model_source = _log_registry_model(
+    packaging_run_id, model_uri, model_id = _log_registry_model(
         artifact["model"],
         tracking_uri=uri,
         registered_model_name=registered_model_name,
@@ -516,9 +528,10 @@ def register_trained_run(
     }
     created = registry_client.create_model_version(
         name=registered_model_name,
-        source=model_source,
+        source=model_uri,
         run_id=packaging_run_id,
         tags=version_tags,
+        model_id=model_id,
     )
     version = _ready_version(
         registry_client,
@@ -644,8 +657,21 @@ def _alias_version(client: MlflowClientProtocol, name: str, alias: str) -> Any |
     try:
         return client.get_model_version_by_alias(name, alias)
     except Exception as exc:
+        error_code = getattr(exc, "error_code", None)
+        error_details = getattr(exc, "json", None)
+        error_message = (
+            error_details.get("message")
+            if isinstance(error_details, Mapping)
+            else str(exc)
+        )
         if (
-            getattr(exc, "error_code", None) == "RESOURCE_DOES_NOT_EXIST"
+            error_code == "INVALID_PARAMETER_VALUE"
+            and error_message
+            == f"Registered model alias {alias} not found."
+        ):
+            return None
+        if (
+            error_code == "RESOURCE_DOES_NOT_EXIST"
             or getattr(exc, "status_code", None) == 404
         ):
             return None
@@ -879,7 +905,9 @@ def _load_sklearn_model(model_uri: str, *, tracking_uri: str | None = None) -> A
         mlflow.set_tracking_uri(_tracking_uri(tracking_uri))
         return mlflow.sklearn.load_model(model_uri)
     except Exception as exc:
-        raise RegistryError(f"Impossible de charger le modèle {model_uri}.") from exc
+        raise RegistryError(
+            f"Impossible de charger le modèle {model_uri}: {exc}"
+        ) from exc
 
 
 def _loaded_version(
