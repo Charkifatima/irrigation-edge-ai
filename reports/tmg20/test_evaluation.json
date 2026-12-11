@@ -1,0 +1,437 @@
+{
+  "ticket": "TMGROUP-20",
+  "status": "test final 2025, score uniquement après sélection 2024",
+  "selected_model": "random_forest",
+  "validation_selected_from": "models/irrigation_proxy/run_metrics.json",
+  "validation_metrics": {
+    "persistence": {
+      "mae_mm_day": 0.17217404109589038,
+      "rmse_mm_day": 0.3931281527728185
+    },
+    "linear_regression": {
+      "mae_mm_day": 0.6359704847248229,
+      "rmse_mm_day": 0.9552907742834341,
+      "fit_seconds": 0.02026389999082312,
+      "predict_seconds": 0.0010941000073216856
+    },
+    "random_forest": {
+      "mae_mm_day": 0.1788611882738506,
+      "rmse_mm_day": 0.3831146393112192,
+      "fit_seconds": 0.48903499997686595,
+      "predict_seconds": 0.01755270001012832
+    },
+    "gradient_boosting": {
+      "mae_mm_day": 0.3196067096038614,
+      "rmse_mm_day": 0.5132942967019964,
+      "fit_seconds": 0.31261110003106296,
+      "predict_seconds": 0.0007298999698832631
+    }
+  },
+  "target": {
+    "name": "net_irrigation_proxy_mm_day",
+    "status": "agronomic proxy; not measured field irrigation",
+    "unit": "mm/jour",
+    "culture": "tomate démonstrative",
+    "parcelle": "point ERA5 unique Aït Melloul"
+  },
+  "dataset": {
+    "input": "datasets/tmg14/weather_2021_2025.csv",
+    "sha256": "d4e28c80d780eafde90143a30757aebba57604ece2bf8fc0e1bbb7314e1f7120",
+    "rows_total": 1823,
+    "rows_test": 364,
+    "test_bounds": [
+      "2025-01-01",
+      "2025-12-31"
+    ]
+  },
+  "test_metrics": {
+    "selected_model": {
+      "mae_mm_day": 0.200007826839192,
+      "rmse_mm_day": 0.4694606877747554,
+      "bias_mm_day": 0.02892579703448582,
+      "n": 364
+    },
+    "persistence": {
+      "mae_mm_day": 0.1893048763736265,
+      "rmse_mm_day": 0.4790644813206776,
+      "bias_mm_day": 0.0,
+      "n": 364
+    },
+    "deterministic_agronomic_proxy_identity": {
+      "mae_mm_day": 0.0,
+      "rmse_mm_day": 0.0,
+      "bias_mm_day": 0.0,
+      "n": 364
+    }
+  },
+  "by_month": {
+    "2025-01": {
+      "mae_mm_day": 0.0,
+      "rmse_mm_day": 0.0,
+      "bias_mm_day": 0.0,
+      "n": 31
+    },
+    "2025-02": {
+      "mae_mm_day": 0.0,
+      "rmse_mm_day": 0.0,
+      "bias_mm_day": 0.0,
+      "n": 28
+    },
+    "2025-03": {
+      "mae_mm_day": 0.02088867741935482,
+      "rmse_mm_day": 0.08355439252270759,
+      "bias_mm_day": 0.02088867741935482,
+      "n": 31
+    },
+    "2025-04": {
+      "mae_mm_day": 0.5261104842473701,
+      "rmse_mm_day": 0.9014393623574699,
+      "bias_mm_day": 0.3753972460230548,
+      "n": 30
+    },
+    "2025-05": {
+      "mae_mm_day": 0.27931051852058775,
+      "rmse_mm_day": 0.35280772626860624,
+      "bias_mm_day": -0.01824419403482152,
+      "n": 31
+    },
+    "2025-06": {
+      "mae_mm_day": 0.6472822008229481,
+      "rmse_mm_day": 0.9046470667650929,
+      "bias_mm_day": -0.027189136522265994,
+      "n": 30
+    },
+    "2025-07": {
+      "mae_mm_day": 0.38133766945015996,
+      "rmse_mm_day": 0.5136246719812959,
+      "bias_mm_day": 0.012683969975787404,
+      "n": 31
+    },
+    "2025-08": {
+      "mae_mm_day": 0.4982858778700898,
+      "rmse_mm_day": 0.7793645822064419,
+      "bias_mm_day": -0.04577414822358524,
+      "n": 31
+    },
+    "2025-09": {
+      "mae_mm_day": 0.03421877920967918,
+      "rmse_mm_day": 0.08384529765763302,
+      "bias_mm_day": 0.03421877920967918,
+      "n": 30
+    },
+    "2025-10": {
+      "mae_mm_day": 0.0,
+      "rmse_mm_day": 0.0,
+      "bias_mm_day": 0.0,
+      "n": 31
+    },
+    "2025-11": {
+      "mae_mm_day": 0.0,
+      "rmse_mm_day": 0.0,
+      "bias_mm_day": 0.0,
+      "n": 30
+    },
+    "2025-12": {
+      "mae_mm_day": 0.0,
+      "rmse_mm_day": 0.0,
+      "bias_mm_day": 0.0,
+      "n": 30
+    }
+  },
+  "by_season": {
+    "automne": {
+      "mae_mm_day": 0.011280916222971159,
+      "rmse_mm_day": 0.04814139181994716,
+      "bias_mm_day": 0.011280916222971159,
+      "n": 91
+    },
+    "hiver": {
+      "mae_mm_day": 0.0,
+      "rmse_mm_day": 0.0,
+      "bias_mm_day": 0.0,
+      "n": 89
+    },
+    "printemps": {
+      "mae_mm_day": 0.2689568053506272,
+      "rmse_mm_day": 0.5549533485967909,
+      "bias_mm_day": 0.11954818322076695,
+      "n": 92
+    },
+    "été": {
+      "mae_mm_day": 0.5112202119664978,
+      "rmse_mm_day": 0.7494834280740125,
+      "bias_mm_day": -0.016260936000522797,
+      "n": 92
+    }
+  },
+  "by_precipitation": {
+    "0 mm/day": {
+      "mae_mm_day": 0.20866811035271923,
+      "rmse_mm_day": 0.4678538527159909,
+      "bias_mm_day": 0.027014858273068654,
+      "n": 312
+    },
+    "0-5 mm/day": {
+      "mae_mm_day": 0.1877658180345727,
+      "rmse_mm_day": 0.5394296857551819,
+      "bias_mm_day": 0.05122815461842482,
+      "n": 41
+    },
+    ">5 mm/day": {
+      "mae_mm_day": 0.0,
+      "rmse_mm_day": 0.0,
+      "bias_mm_day": 0.0,
+      "n": 11
+    }
+  },
+  "by_et0": {
+    "3-6 mm/day": {
+      "mae_mm_day": 0.23065671301181825,
+      "rmse_mm_day": 0.476409708603765,
+      "bias_mm_day": 0.034557168991835245,
+      "n": 246
+    },
+    "<3 mm/day": {
+      "mae_mm_day": 0.0,
+      "rmse_mm_day": 0.0,
+      "bias_mm_day": 0.0,
+      "n": 95
+    },
+    ">6 mm/day": {
+      "mae_mm_day": 0.6983172855895041,
+      "rmse_mm_day": 1.0297633124007524,
+      "bias_mm_day": 0.08817071950266822,
+      "n": 23
+    }
+  },
+  "extreme_errors": [
+    {
+      "issue_date": "2025-08-08",
+      "target_date": "2025-08-09",
+      "actual_mm_day": 8.1172,
+      "predicted_mm_day": 5.598845129660462,
+      "error_mm_day": -2.5183548703395386,
+      "absolute_error_mm_day": 2.5183548703395386,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 6.92
+    },
+    {
+      "issue_date": "2025-04-15",
+      "target_date": "2025-04-16",
+      "actual_mm_day": 0.19799999999999685,
+      "predicted_mm_day": 2.699292794813951,
+      "error_mm_day": 2.501292794813954,
+      "absolute_error_mm_day": 2.501292794813954,
+      "season": "printemps",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 5.27
+    },
+    {
+      "issue_date": "2025-04-14",
+      "target_date": "2025-04-15",
+      "actual_mm_day": 0.0,
+      "predicted_mm_day": 2.405480002111251,
+      "error_mm_day": 2.405480002111251,
+      "absolute_error_mm_day": 2.405480002111251,
+      "season": "printemps",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 4.32
+    },
+    {
+      "issue_date": "2025-04-13",
+      "target_date": "2025-04-14",
+      "actual_mm_day": 0.0,
+      "predicted_mm_day": 2.1250247415271772,
+      "error_mm_day": 2.1250247415271772,
+      "absolute_error_mm_day": 2.1250247415271772,
+      "season": "printemps",
+      "precipitation_mm_day": 1.9,
+      "et0_mm_day": 3.56
+    },
+    {
+      "issue_date": "2025-06-18",
+      "target_date": "2025-06-19",
+      "actual_mm_day": 5.485499999999998,
+      "predicted_mm_day": 7.582168179107913,
+      "error_mm_day": 2.0966681791079145,
+      "absolute_error_mm_day": 2.0966681791079145,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 6.11
+    },
+    {
+      "issue_date": "2025-06-27",
+      "target_date": "2025-06-28",
+      "actual_mm_day": 10.453500000000002,
+      "predicted_mm_day": 8.472028195888665,
+      "error_mm_day": -1.9814718041113366,
+      "absolute_error_mm_day": 1.9814718041113366,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 6.94
+    },
+    {
+      "issue_date": "2025-04-12",
+      "target_date": "2025-04-13",
+      "actual_mm_day": 0.0,
+      "predicted_mm_day": 1.9407110918902222,
+      "error_mm_day": 1.9407110918902222,
+      "absolute_error_mm_day": 1.9407110918902222,
+      "season": "printemps",
+      "precipitation_mm_day": 0.2,
+      "et0_mm_day": 3.98
+    },
+    {
+      "issue_date": "2025-06-26",
+      "target_date": "2025-06-27",
+      "actual_mm_day": 7.980999999999998,
+      "predicted_mm_day": 6.134583902737927,
+      "error_mm_day": -1.846416097262071,
+      "absolute_error_mm_day": 1.846416097262071,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 5.69
+    },
+    {
+      "issue_date": "2025-06-17",
+      "target_date": "2025-06-18",
+      "actual_mm_day": 7.026500000000002,
+      "predicted_mm_day": 5.283019177052832,
+      "error_mm_day": -1.7434808229471699,
+      "absolute_error_mm_day": 1.7434808229471699,
+      "season": "été",
+      "precipitation_mm_day": 0.1,
+      "et0_mm_day": 4.43
+    },
+    {
+      "issue_date": "2025-08-09",
+      "target_date": "2025-08-10",
+      "actual_mm_day": 8.439850000000003,
+      "predicted_mm_day": 6.8446608409892455,
+      "error_mm_day": -1.5951891590107579,
+      "absolute_error_mm_day": 1.5951891590107579,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 8.92
+    },
+    {
+      "issue_date": "2025-08-11",
+      "target_date": "2025-08-12",
+      "actual_mm_day": 5.068900000000003,
+      "predicted_mm_day": 6.650327505102923,
+      "error_mm_day": 1.58142750510292,
+      "absolute_error_mm_day": 1.58142750510292,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 7.62
+    },
+    {
+      "issue_date": "2025-06-29",
+      "target_date": "2025-06-30",
+      "actual_mm_day": 5.496999999999996,
+      "predicted_mm_day": 7.076949458999264,
+      "error_mm_day": 1.579949458999268,
+      "absolute_error_mm_day": 1.579949458999268,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 6.65
+    },
+    {
+      "issue_date": "2025-07-14",
+      "target_date": "2025-07-15",
+      "actual_mm_day": 7.532499999999995,
+      "predicted_mm_day": 6.015357476608269,
+      "error_mm_day": -1.5171425233917262,
+      "absolute_error_mm_day": 1.5171425233917262,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 5.57
+    },
+    {
+      "issue_date": "2025-08-05",
+      "target_date": "2025-08-06",
+      "actual_mm_day": 5.758649999999999,
+      "predicted_mm_day": 4.396784345430637,
+      "error_mm_day": -1.3618656545693621,
+      "absolute_error_mm_day": 1.3618656545693621,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 4.79
+    },
+    {
+      "issue_date": "2025-08-07",
+      "target_date": "2025-08-08",
+      "actual_mm_day": 6.401,
+      "predicted_mm_day": 5.123126540722373,
+      "error_mm_day": -1.277873459277627,
+      "absolute_error_mm_day": 1.277873459277627,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 5.92
+    },
+    {
+      "issue_date": "2025-06-13",
+      "target_date": "2025-06-14",
+      "actual_mm_day": 6.267500000000002,
+      "predicted_mm_day": 5.049226358450196,
+      "error_mm_day": -1.218273641549806,
+      "absolute_error_mm_day": 1.218273641549806,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 4.47
+    },
+    {
+      "issue_date": "2025-06-10",
+      "target_date": "2025-06-11",
+      "actual_mm_day": 5.922500000000003,
+      "predicted_mm_day": 4.70769277169855,
+      "error_mm_day": -1.2148072283014528,
+      "absolute_error_mm_day": 1.2148072283014528,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 4.06
+    },
+    {
+      "issue_date": "2025-07-03",
+      "target_date": "2025-07-04",
+      "actual_mm_day": 7.153000000000002,
+      "predicted_mm_day": 6.121484065900299,
+      "error_mm_day": -1.031515934099703,
+      "absolute_error_mm_day": 1.031515934099703,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 5.57
+    },
+    {
+      "issue_date": "2025-07-24",
+      "target_date": "2025-07-25",
+      "actual_mm_day": 4.8713000000000015,
+      "predicted_mm_day": 5.8893558889646025,
+      "error_mm_day": 1.018055888964601,
+      "absolute_error_mm_day": 1.018055888964601,
+      "season": "été",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 5.24
+    },
+    {
+      "issue_date": "2025-04-11",
+      "target_date": "2025-04-12",
+      "actual_mm_day": 0.0,
+      "predicted_mm_day": 0.9895151864975401,
+      "error_mm_day": 0.9895151864975401,
+      "absolute_error_mm_day": 0.9895151864975401,
+      "season": "printemps",
+      "precipitation_mm_day": 0.0,
+      "et0_mm_day": 4.57
+    }
+  ],
+  "limits": [
+    "La cible est un proxy TMGROUP-18, pas une mesure d’irrigation terrain.",
+    "Le jeu représente un seul point météo ERA5 et une saison tomate démonstrative.",
+    "Il n’y a aucune parcelle ou culture réelle indépendante pour mesurer la précision.",
+    "La disponibilité météo est hypothétique avec availability_delay_days=0.",
+    "2025 est utilisé une seule fois après la sélection figée sur 2024.",
+    "Les jours hors saison peuvent contribuer à une cible proxy égale à zéro."
+  ]
+}
