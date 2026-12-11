@@ -88,6 +88,15 @@ Créditer Open-Meteo et ses sources de données (licence CC BY 4.0), et signaler
 toute modification. Les données synthétiques du simulateur restent distinctes
 des données réelles de réanalyse.
 
+## TMGROUP-40 · DAG quotidien Airflow
+
+Le profil Airflow est sélectif et utilise une base PostgreSQL isolée pour ses
+métadonnées. Il collecte et valide la météo, construit les features causales
+J+1 et écrit un CSV idempotent avec bilan par run. Les services Kafka, MLflow
+et PostgreSQL métier ne sont pas démarrés par ce profil. Les étapes de
+configuration des secrets locaux, du démarrage sélectif, des tests et des
+reprises sont décrites dans le [guide TMGROUP-40 Airflow](docs/dataops/TMGROUP-40-airflow-dag.md).
+
 ## TMGROUP-21 · MLflow Tracking local
 
 Docker Compose v2 et Python 3.11 ou supérieur sont requis. Le serveur MLflow 3.18.0 est isolé du simulateur, limité à 1,5 Gio, 1 CPU et un worker. Il utilise son exécuteur local pour une instance unique, et ne démarre qu’avec le profil `mlops`. Son interface est publiée uniquement sur `127.0.0.1:5001` par défaut. L’URI depuis Ubuntu est `http://127.0.0.1:5001`; depuis un autre conteneur du projet, utilisez `http://mlflow:5000`.

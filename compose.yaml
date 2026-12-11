@@ -139,8 +139,84 @@ services:
       start_period: 90s
     restart: unless-stopped
 
+  airflow-postgres:
+    image: postgres:16-alpine
+    profiles: ["airflow"]
+    restart: unless-stopped
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 64
+    environment:
+      POSTGRES_DB: airflow
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:-}
+    volumes:
+      - airflow_metadata_data:/var/lib/postgresql/data
+    networks:
+      - airflow_metadata
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  airflow:
+    image: apache/airflow:2.10.5-python3.11
+    profiles: ["airflow"]
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 128
+    user: "${AIRFLOW_UID:-50000}:0"
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-8080}:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - ./src:/opt/airflow/src:ro
+      - ./tests:/opt/airflow/tests:ro
+      - ./data/airflow/cache:/opt/airflow/cache
+      - ./data/airflow/output:/opt/airflow/data
+      - airflow_logs:/opt/airflow/logs
+    environment:
+      PYTHONPATH: /opt/airflow/src:/opt/airflow/dags
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__PARALLELISM: "1"
+      AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "1"
+      AIRFLOW__CORE__MAX_ACTIVE_RUNS_PER_DAG: "1"
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+      AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
+      AIRFLOW__SCHEDULER__MIN_FILE_PROCESS_INTERVAL: "60"
+      AIRFLOW__WEBSERVER__WORKERS: "1"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEBSERVER_SECRET_KEY:-}
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:-}@airflow-postgres:5432/airflow
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "False"
+      AIRFLOW_WEATHER_CACHE_DIR: /opt/airflow/cache
+      AIRFLOW_DATAOPS_OUTPUT_DIR: /opt/airflow/data
+      WEATHER_LATITUDE: ${WEATHER_LATITUDE:-30.3342}
+      WEATHER_LONGITUDE: ${WEATHER_LONGITUDE:--9.4972}
+    command: ["airflow", "standalone"]
+    networks:
+      - default
+      - airflow_metadata
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/health >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+
 volumes:
   postgres_data:
   kafka_data:
   mlflow-data:
   mlflow-artifacts:
+  airflow_metadata_data:
+  airflow_logs:
+
+networks:
+  airflow_metadata:
+    internal: true
