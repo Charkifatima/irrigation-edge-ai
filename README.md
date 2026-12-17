@@ -156,3 +156,9 @@ Pour utiliser un autre port hôte, définir `MLFLOW_PORT` (par exemple `MLFLOW_P
 Lire [les conventions de l’équipe](docs/CONTRIBUTING.md). Chaque changement passe par une branche liée à un ticket Jira puis une Pull Request vers `main`, relue par un autre équipier.
 
 Ne jamais commiter les fichiers `.env`, mots de passe, clés privées ou données locales. Les dossiers `data/raw/` et `data/processed/` sont ignorés, sauf leurs fichiers `.gitkeep`.
+
+### TMGROUP-24 et TMGROUP-25 — Export et prédiction locale
+
+Le pipeline entraîné peut être exporté en Joblib et servi localement avec
+FastAPI. Le [guide d’export et de test de l’API](docs/edge/TMGROUP-24-25.md)
+décrit le chemin MLflow Registry, la démonstration CPU et les mesures.
