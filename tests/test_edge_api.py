@@ -72,3 +72,26 @@ def test_model_absent_or_incompatible(tmp_path):
     path.write_text("incorrect", encoding="utf-8")
     with TestClient(create_app(path)) as client:
         assert client.get("/health").status_code == 503
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [{"source": "test"}, {"model_version": "test"}],
+)
+def test_export_requires_health_metadata(tmp_path, metadata):
+    examples = json.loads(
+        Path("docs/edge/examples_j1.json").read_text(encoding="utf-8")
+    )
+    model = DummyRegressor().fit(np.zeros((2, len(FEATURE_COLUMNS))), [2.0, 4.0])
+    bundle = {
+        "model": model,
+        "feature_names": FEATURE_COLUMNS,
+        "schema_version": FEATURE_SCHEMA_VERSION,
+        "target": TARGET_COLUMN,
+    }
+    path = tmp_path / "edge.joblib"
+
+    with pytest.raises(ValueError, match="model_version et source"):
+        export_bundle(bundle, metadata, examples, path)
+
+    assert not path.exists()

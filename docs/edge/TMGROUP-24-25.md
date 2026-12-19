@@ -96,6 +96,30 @@ et exclut le transport HTTP via une socket.
 Le RSS représente le processus Python complet. Ces chiffres caractérisent
 la simulation, dont les ressources diffèrent d’un matériel embarqué. Aucun
 budget de ressources plus strict n’a été établi pour ce PC. Le format
-conserve donc le modèle sélectionné sans quantification. La vérification
-sur le champion réel dépend de l’accès au registre de l’équipe et du
-déploiement de l’artefact approuvé.
+conserve donc le modèle sélectionné sans quantification.
+
+## Validation réelle du registre et de l’API
+
+Validation exécutée le 2026-12-19 sur Linux, Python 3.14.4, MLflow 3.18.0 et
+scikit-learn 1.10.0. Le registre local contenait l’alias `champion` version 1
+du modèle `irrigation-j1-proxy-971f4637-experimental` (Random Forest). Cet
+artefact Registry réel a été exporté vers un fichier temporaire; les trois
+exemples ont conservé une parité exacte (`max_difference_mm_day = 0.0`),
+pour un export de 480 657 octets.
+
+Après l’export, l’API a été créée uniquement depuis le fichier local. Les
+connexions de socket ont été bloquées pendant les requêtes :
+
+- `GET /health` : HTTP 200, `status=ready`, version `1`.
+- `POST /predict` avec le premier exemple : HTTP 200,
+  `prediction_mm_day = 4.776094687858295`.
+
+Le nom de production par défaut `irrigation-j1-proxy` n’avait pas d’alias
+`champion` dans ce registre. La validation ci-dessus porte donc explicitement
+sur un champion expérimental; elle ne certifie pas un champion de production.
+
+Vérifications exécutées sur la branche :
+
+- `ruff check src tests` : réussi, `All checks passed!`.
+- `python -m pytest -q tests` : 99 réussis, 4 ignorés, 2 avertissements de
+  dépréciation (Starlette/httpx et SQLAlchemy).

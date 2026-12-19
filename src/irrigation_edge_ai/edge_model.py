@@ -59,9 +59,19 @@ def load_bundle(path: Path) -> dict[str, Any]:
     if (
         bundle.get("bundle_version") != 1
         or bundle.get("sklearn_version") != sklearn.__version__
-        or not isinstance(bundle.get("metadata"), dict)
     ):
         raise ValueError("Export incompatible avec la version locale de scikit-learn.")
+    metadata = bundle.get("metadata")
+    if (
+        not isinstance(metadata, dict)
+        or not isinstance(metadata.get("model_version"), str)
+        or not metadata["model_version"].strip()
+        or not isinstance(metadata.get("source"), str)
+        or not metadata["source"].strip()
+    ):
+        raise ValueError(
+            "Métadonnées d'export incomplètes: model_version et source sont requis."
+        )
     return bundle
 
 
