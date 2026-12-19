@@ -6,6 +6,10 @@
 !README.md
 !src/
 !src/**
+!dashboard/
+!dashboard/**
+!datasets/
+!datasets/**
 !tests/
 !tests/**
 **/__pycache__/

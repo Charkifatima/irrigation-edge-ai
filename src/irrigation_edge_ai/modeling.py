@@ -423,6 +423,28 @@ def predict(
 ) -> dict[str, object]:
     if not math.isfinite(area_m2) or area_m2 <= 0:
         raise ModelingError("La surface doit être finie et strictement positive.")
+    issue_date = target_date - timedelta(days=1)
+    weather_rows = load_weather_dataset(input_path)
+    return predict_from_weather_rows(
+        weather_rows,
+        model_path,
+        issue_date,
+        weather_source=input_path.stem,
+        area_m2=area_m2,
+    )
+
+
+def predict_from_weather_rows(
+    weather_rows: Sequence[Mapping[str, object]],
+    model_path: Path,
+    issue_date: date,
+    *,
+    weather_source: str,
+    area_m2: float = 10_000,
+) -> dict[str, object]:
+    """Predict J+1 from supplied daily weather rows using the trained artifact."""
+    if not math.isfinite(area_m2) or area_m2 <= 0:
+        raise ModelingError("La surface doit être finie et strictement positive.")
     try:
         import joblib
     except ImportError as exc:
@@ -430,7 +452,6 @@ def predict(
             'Dépendance absente; installer avec `python -m pip install -e ".[ml]"`.'
         ) from exc
 
-    weather_rows = load_weather_dataset(input_path)
     artifact = joblib.load(model_path)
     feature_names = tuple(artifact.get("feature_names", ()))
     if (
@@ -438,8 +459,17 @@ def predict(
         or feature_names != FEATURE_COLUMNS
     ):
         raise ModelingError("Schéma d'entrées du modèle incompatible.")
-    issue_date = target_date - timedelta(days=1)
-    if not any(row["date"] == issue_date for row in weather_rows):
+    if (
+        artifact.get("target") != TARGET
+        or "proxy" not in str(artifact.get("target_status", "")).lower()
+    ):
+        raise ModelingError(
+            "La cible du modèle chargé n'est pas le proxy d'irrigation attendu."
+        )
+    if not any(
+        date.fromisoformat(str(row["date"])) == issue_date
+        for row in weather_rows
+    ):
         raise ModelingError(
             f"La météo du jour d'émission {issue_date} est absente du fichier."
         )
@@ -448,7 +478,7 @@ def predict(
             build_weather_features(
                 weather_rows,
                 [issue_date],
-                weather_source=input_path.stem,
+                weather_source=weather_source,
                 availability_delay_days=0,
             )
         )
@@ -461,10 +491,11 @@ def predict(
     )
     prediction = max(0.0, prediction)
     return {
-        "date": target_date.isoformat(),
+        "date": feature_row["target_date"].isoformat(),
         "model": artifact["model_name"],
         "target": artifact["target"],
         "target_status": artifact["target_status"],
+        "unit": "mm/jour",
         "prediction_mm_day": prediction,
         "prediction_l_day": prediction * area_m2,
         "area_m2": area_m2,
@@ -472,6 +503,9 @@ def predict(
         "issue_date": feature_row["issue_date"].isoformat(),
         "weather_cutoff_date": feature_row["weather_cutoff_date"].isoformat(),
         "horizon_days": feature_row["horizon_days"],
+        "missing_feature_count": sum(
+            value is None for value in feature_values.values()
+        ),
         "features_use_only_weather_before_target_date": True,
     }
 
