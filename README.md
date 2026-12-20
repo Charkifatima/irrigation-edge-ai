@@ -182,3 +182,8 @@ Ne jamais commiter les fichiers `.env`, mots de passe, clés privées ou donnée
 Le pipeline entraîné peut être exporté en Joblib et servi localement avec
 FastAPI. Le [guide d’export et de test de l’API](docs/edge/TMGROUP-24-25.md)
 décrit le chemin MLflow Registry, la démonstration CPU et les mesures.
+
+La [recette TMGROUP-26 de démonstration de bout en bout](docs/demo/TMGROUP-26.md)
+rassemble les preuves de validation, les limites observées et le script
+reproductible. La chaîne Kafka/PostgreSQL reste conditionnée à la configuration
+locale du secret PostgreSQL existant.

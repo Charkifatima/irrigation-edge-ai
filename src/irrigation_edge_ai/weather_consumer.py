@@ -183,11 +183,22 @@ def main():
         type=int,
         default=None,
     )
+    parser.add_argument(
+        "--group-id",
+        default=os.getenv("KAFKA_CONSUMER_GROUP", GROUP_ID),
+    )
+    parser.add_argument(
+        "--auto-offset-reset",
+        choices=("earliest", "latest"),
+        default=os.getenv("KAFKA_AUTO_OFFSET_RESET", "earliest"),
+    )
 
     args = parser.parse_args()
 
     if args.max_messages is not None and args.max_messages <= 0:
         parser.error("--max-messages doit être positif")
+    if not args.group_id.strip():
+        parser.error("--group-id ne peut pas être vide")
 
     bootstrap_servers = os.getenv(
         "KAFKA_BOOTSTRAP_SERVERS",
@@ -201,8 +212,8 @@ def main():
     consumer = KafkaConsumer(
         RAW_TOPIC,
         bootstrap_servers=bootstrap_servers,
-        group_id=GROUP_ID,
-        auto_offset_reset="earliest",
+        group_id=args.group_id,
+        auto_offset_reset=args.auto_offset_reset,
         enable_auto_commit=False,
     )
 
