@@ -37,6 +37,39 @@ services:
     <<: *runtime
     profiles: ["simulation"]
     command: ["python", "-m", "irrigation_edge_ai.simulator", "--count", "20", "--seed", "42", "--interval", "1"]
+
+  dashboard:
+    <<: *runtime
+    profiles: ["dashboard"]
+    build:
+      context: .
+      target: dashboard
+    image: irrigation-edge-ai:dashboard
+    ports:
+      - "127.0.0.1:${STREAMLIT_PORT:-8501}:8501"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-irrigation_db}
+      POSTGRES_USER: ${POSTGRES_USER:-irrigation_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      HISTORICAL_DATA_PATH: /app/datasets/tmg14/weather_2021_2025.csv
+      MODEL_PATH: /app/models/irrigation_proxy/selected_model.joblib
+      MODEL_METADATA_PATH: /app/models/irrigation_proxy/run_metrics.json
+      EDGE_API_URL: ${EDGE_API_URL:-http://edge-api:8000}
+      DATAOPS_REPORTS_PATH: /app/data/airflow/output/reports/irrigation_daily_dataops
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+      PYTHONPATH: /app
+    volumes:
+      - ./models:/app/models:ro
+      - ./data/airflow/output:/app/data/airflow/output:ro
+    command:
+      - streamlit
+      - run
+      - dashboard/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+
   kafka:
     image: apache/kafka:3.9.1
     profiles: ["data-pipeline"]

@@ -21,8 +21,8 @@ L’architecture retenue ajoute un agent SSH Python isolé, sans remplacer, arr�
 Le [`Jenkinsfile`](../Jenkinsfile) est une Declarative Pipeline. Elle cible le label `irrigation-python` pour exécuter les builds hors du contrôleur et utilise `checkout scm` pour récupérer le commit sélectionné par Jenkins ; aucune branche n’est codée en dur.
 
 1. **Checkout** — récupère le commit fourni par la configuration SCM du job.
-2. **Setup Python** — sélectionne Python 3.11 ou `python3` (qui doit être 3.11+), crée `.venv`, installe les versions CI figées (`pip` 25.3, `setuptools` 80.9.0, Ruff 0.14.4 et Pytest 8.4.2), puis installe le projet avec les extras `registry` et `edge` (`.[registry,edge]`). MLflow est requis par le test unitaire qui vérifie l’appel d’enregistrement du modèle; aucun serveur MLflow n’est démarré par la CI.
-3. **Lint** — exécute `ruff check src tests`. Toute erreur Ruff fait échouer le build.
+2. **Setup Python** — sélectionne Python 3.11 ou `python3` (qui doit être 3.11+), crée `.venv`, installe les versions CI figées (`pip` 25.3, `setuptools` 80.9.0, Ruff 0.14.4 et Pytest 8.4.2), puis installe le projet avec les extras `registry`, `edge` et `dashboard` (`.[registry,edge,dashboard]`). MLflow est requis par le test unitaire qui vérifie l’appel d’enregistrement du modèle; aucun serveur MLflow n’est démarré par la CI.
+3. **Lint** — exécute `ruff check src tests dashboard`. Toute erreur Ruff fait échouer le build.
 4. **Tests** — `python -m pytest` collecte également les tests `unittest` et écrit `reports/pytest.xml` au format JUnit.
 5. **Publication** — le plugin JUnit affiche les résultats dans Jenkins. Si les tests échouent, le bloc `post` publie tout de même le XML généré. L’absence de rapport après des tests réussis est une erreur.
 6. **Nettoyage** — le bloc `post { always { ... } }` publie d’abord le rapport, puis supprime l’espace de travail éphémère de ce build. Cela ne supprime ni le dépôt Git distant, ni un volume, ni les données d’un autre service.
@@ -123,8 +123,8 @@ Depuis la racine du dépôt, avec Python 3.11+ :
 ```bash
 python3.11 -m venv .venv
 .venv/bin/python -m pip install "pip==25.3" "setuptools==80.9.0" "ruff==0.14.4" "pytest==8.4.2"
-.venv/bin/python -m pip install --no-build-isolation -e ".[registry,edge]"
-.venv/bin/ruff check src tests
+.venv/bin/python -m pip install --no-build-isolation -e ".[registry,edge,dashboard]"
+.venv/bin/ruff check src tests dashboard
 mkdir -p reports
 .venv/bin/python -m pytest -q tests --junitxml=reports/pytest.xml
 ```

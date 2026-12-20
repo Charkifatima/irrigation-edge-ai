@@ -28,6 +28,12 @@ registry = [
     "scikit-learn>=1.4,<2.0",
     "skops==0.16.0",
 ]
+dashboard = [
+    "joblib>=1.4,<2.0",
+    "mlflow-skinny==3.18.0",
+    "plotly>=5.24,<7.0",
+    "streamlit>=1.49,<2.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

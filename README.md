@@ -138,11 +138,31 @@ MLFLOW_TRACKING_URI=http://127.0.0.1:5001 \
 
 Pour utiliser un autre port hôte, définir `MLFLOW_PORT` (par exemple `MLFLOW_PORT=5002 docker compose --profile mlops up -d --wait mlflow`), puis adapter `MLFLOW_TRACKING_URI`. Arrêter sans supprimer les données persistées avec `docker compose --profile mlops down` (ne pas ajouter `-v`). Les dépendances MLflow sont optionnelles et installées explicitement pour le client; les tests habituels n’ont pas besoin d’un serveur actif.
 
+## Dashboard de démonstration TMGROUP-44
+
+Le dashboard Streamlit visualise le CSV météo historique TMGROUP-14 ou les
+observations PostgreSQL si la base est configurée et accessible. Il peut lancer
+le modèle entraîné local existant pour prédire son proxy J+1 ; il ne remplace
+pas le modèle par une formule. Voir le [guide du dashboard](docs/dashboard.md)
+pour l'installation, Docker, les sources et les limites.
+
+Lancement local depuis la racine après installation de l'extra :
+
+```bash
+python -m pip install -e ".[dashboard]"
+PYTHONPATH=. streamlit run dashboard/app.py
+```
+
+Le modèle local `models/irrigation_proxy/selected_model.joblib` et ses métriques
+ne sont pas versionnés. En leur absence, l'interface démarre, mais désactive
+explicitement la prédiction jusqu'à l'entraînement du modèle.
+
 ## Organisation
 
 | Chemin | Rôle |
 |---|---|
 | `src/irrigation_edge_ai/` | Package Python du projet |
+| `dashboard/` | Interface Streamlit et adaptateurs de données / monitoring |
 | `tests/` | Tests automatisés |
 | `data/` | Règles de gestion et dossiers de données locales |
 | `docs/CONTRIBUTING.md` | Conventions de branches, commits et revues |
