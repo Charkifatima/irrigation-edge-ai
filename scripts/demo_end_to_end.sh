@@ -12,9 +12,12 @@ AIRFLOW_ISSUE_DATE="${AIRFLOW_ISSUE_DATE:-2025-11-12}"
 PYTHON="${PYTHON:-}"
 API_PID=""
 DASHBOARD_PID=""
-CONSUMER_PID=""
+CONSUMER_CONTAINER_NAME=""
 WORK_DIR=""
-DEMO_CONSUMER_GROUP="weather-etl-tmg26-demo-v1"
+DEMO_RUN_ID=""
+DEMO_CONSUMER_GROUP=""
+ANOMALY_MARKER=""
+DEMO_TEMP_CONTAINERS=()
 
 fail() {
     printf 'ÉCHEC : %s\n' "$*" >&2
@@ -31,19 +34,55 @@ run_timeout() {
     timeout --signal=TERM --kill-after=10s "$seconds" "$@"
 }
 
+temporary_container_name() {
+    printf 'tmg26-%s-%s' "${DEMO_RUN_ID:0:12}" "$1"
+}
+
+register_temporary_container() {
+    local container_name="$1"
+    if docker container inspect "$container_name" >/dev/null 2>&1; then
+        fail "Le nom de conteneur temporaire est déjà utilisé : $container_name"
+    fi
+    DEMO_TEMP_CONTAINERS+=("$container_name")
+}
+
+run_demo_compose() {
+    local timeout_seconds="$1"
+    local suffix="$2"
+    local profile="$3"
+    shift 3
+
+    local container_name
+    container_name="$(temporary_container_name "$suffix")"
+    register_temporary_container "$container_name"
+    run_timeout "$timeout_seconds" docker compose --profile "$profile" \
+        run --rm -T --name "$container_name" "$@"
+}
+
 start_consumer() {
     local message_count="$1"
-    local log_path="$2"
-    run_timeout 240s docker compose --profile data-pipeline run --rm -T dev \
+    local suffix="$2"
+    local container_name
+    container_name="$(temporary_container_name "$suffix")"
+    register_temporary_container "$container_name"
+    CONSUMER_CONTAINER_NAME="$container_name"
+    run_timeout 30s docker compose --profile data-pipeline \
+        run -d -T --name "$container_name" dev \
         python -m irrigation_edge_ai.weather_consumer \
         --group-id "$DEMO_CONSUMER_GROUP" \
         --auto-offset-reset latest \
-        --max-messages "$message_count" >"$log_path" 2>&1 &
-    CONSUMER_PID=$!
+        --max-messages "$message_count" >/dev/null
 
     for _ in $(seq 1 30); do
-        kill -0 "$CONSUMER_PID" 2>/dev/null \
-            || fail "Le consumer Kafka de démonstration s'est arrêté."
+        local consumer_status
+        consumer_status="$(
+            run_timeout 5s docker inspect --format '{{.State.Status}}' \
+                "$CONSUMER_CONTAINER_NAME" 2>/dev/null || true
+        )"
+        if [[ "$consumer_status" == "exited" || "$consumer_status" == "dead" ]]; then
+            run_timeout 10s docker logs "$CONSUMER_CONTAINER_NAME" >&2 || true
+            fail "Le consumer Kafka de démonstration s'est arrêté."
+        fi
         local group_state
         group_state="$(
             run_timeout 15s docker compose --profile data-pipeline exec -T kafka \
@@ -60,22 +99,28 @@ start_consumer() {
 }
 
 wait_consumer() {
-    local log_path="$1"
-    if ! wait "$CONSUMER_PID"; then
-        CONSUMER_PID=""
-        cat "$log_path" >&2
+    local consumer_exit_code
+    if ! consumer_exit_code="$(
+        run_timeout 240s docker wait "$CONSUMER_CONTAINER_NAME"
+    )"; then
+        run_timeout 10s docker logs "$CONSUMER_CONTAINER_NAME" >&2 || true
         fail "Le consumer Kafka de démonstration a échoué."
     fi
-    CONSUMER_PID=""
-    cat "$log_path"
+    if [[ "$consumer_exit_code" != "0" ]]; then
+        run_timeout 10s docker logs "$CONSUMER_CONTAINER_NAME" >&2 || true
+        fail "Le consumer Kafka a terminé avec le code $consumer_exit_code."
+    fi
+    run_timeout 10s docker logs "$CONSUMER_CONTAINER_NAME"
+    CONSUMER_CONTAINER_NAME=""
 }
 
 cleanup() {
     local exit_code=$?
-    if [[ -n "$CONSUMER_PID" ]]; then
-        kill "$CONSUMER_PID" 2>/dev/null || true
-        wait "$CONSUMER_PID" 2>/dev/null || true
-    fi
+    local container_name
+    local containers
+    local cleanup_failed=0
+    trap - EXIT
+    trap '' INT TERM HUP
     if [[ -n "$DASHBOARD_PID" ]]; then
         kill "$DASHBOARD_PID" 2>/dev/null || true
         wait "$DASHBOARD_PID" 2>/dev/null || true
@@ -84,12 +129,36 @@ cleanup() {
         kill "$API_PID" 2>/dev/null || true
         wait "$API_PID" 2>/dev/null || true
     fi
+    for container_name in "${DEMO_TEMP_CONTAINERS[@]}"; do
+        if ! containers="$(
+            run_timeout 15s docker container ls -a \
+                --filter "name=^/${container_name}$" --format '{{.Names}}'
+        )"; then
+            printf 'ÉCHEC : impossible de vérifier le conteneur temporaire %s.\n' \
+                "$container_name" >&2
+            cleanup_failed=1
+            continue
+        fi
+        if [[ -n "$containers" ]] &&
+            ! run_timeout 15s docker rm --force "$container_name"
+        then
+            printf "ÉCHEC : impossible d'arrêter le conteneur temporaire %s.\n" \
+                "$container_name" >&2
+            cleanup_failed=1
+        fi
+    done
     if [[ -n "$WORK_DIR" && -d "$WORK_DIR" ]]; then
         rm -rf -- "$WORK_DIR"
+    fi
+    if (( cleanup_failed == 1 && exit_code == 0 )); then
+        exit_code=1
     fi
     exit "$exit_code"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 for command in docker curl timeout free awk; do
     command -v "$command" >/dev/null 2>&1 || fail "Prérequis absent : $command"
@@ -104,11 +173,21 @@ if [[ -z "$PYTHON" ]]; then
 fi
 [[ -n "$PYTHON" && -x "$PYTHON" ]] || fail "Python 3.11+ est requis."
 "$PYTHON" -c 'import sys; sys.version_info >= (3, 11) or sys.exit("Python 3.11+ est requis.")'
+DEMO_RUN_ID="$("$PYTHON" -c 'import uuid; print(uuid.uuid4().hex)')"
+DEMO_CONSUMER_GROUP="weather-etl-tmg26-${DEMO_RUN_ID}"
+ANOMALY_MARKER="TMGROUP-26-invalid-demo-${DEMO_RUN_ID}"
 if [[ -z "${POSTGRES_HOST_PORT:-}" ]]; then
-    POSTGRES_HOST_PORT="$("$PYTHON" -c \
-        'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+    unset POSTGRES_HOST_PORT
+    if [[ ! -f "$ROOT_DIR/.env" ]] ||
+        ! grep -Eq \
+            '^[[:space:]]*(export[[:space:]]+)?POSTGRES_HOST_PORT[[:space:]]*=' \
+            "$ROOT_DIR/.env"
+    then
+        POSTGRES_HOST_PORT="$("$PYTHON" -c \
+            'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+        export POSTGRES_HOST_PORT
+    fi
 fi
-export POSTGRES_HOST_PORT
 
 [[ -r "$DATASET" ]] || fail "Dataset historique absent : $DATASET"
 [[ -r "$MODEL_DIR/selected_model.joblib" && -r "$MODEL_DIR/run_metrics.json" ]] \
@@ -138,6 +217,7 @@ done
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/irrigation-tmg26.XXXXXX")"
 printf 'Répertoire temporaire : %s\n' "$WORK_DIR"
+printf 'Groupe Kafka de cette exécution : %s\n' "$DEMO_CONSUMER_GROUP"
 
 step "Validation du dataset historique Open-Meteo / ERA5 2021–2025"
 run_timeout 30s "$PYTHON" scripts/validate_tmg14.py
@@ -283,7 +363,7 @@ print(
 PY
 
 run_timeout 180s docker compose --profile data-pipeline up -d --wait --wait-timeout 120 kafka postgres
-run_timeout 90s docker compose --profile data-pipeline run --rm -T dev alembic upgrade head
+run_demo_compose 90s migration data-pipeline dev alembic upgrade head
 for topic in raw_data processed_data anomalies; do
     run_timeout 20s docker compose --profile data-pipeline exec -T kafka \
         /opt/kafka/bin/kafka-topics.sh \
@@ -291,20 +371,20 @@ for topic in raw_data processed_data anomalies; do
         --create --if-not-exists --topic "$topic" --partitions 1 --replication-factor 1
 done
 
-start_consumer 20 "$WORK_DIR/consume-first.log"
-run_timeout 60s docker compose --profile data-pipeline run --rm -T \
+start_consumer 20 consumer-first
+run_demo_compose 60s producer-first data-pipeline \
     -v "$WORK_DIR/historical-replay:/app/demo-cache:ro" dev \
     python -m irrigation_edge_ai.weather_producer \
     --csv /app/demo-cache/weather.csv --interval 0
-wait_consumer "$WORK_DIR/consume-first.log"
+wait_consumer
 
 step "Rejeu idempotent des mêmes 20 événements"
-start_consumer 20 "$WORK_DIR/consume-replay.log"
-run_timeout 60s docker compose --profile data-pipeline run --rm -T \
+start_consumer 20 consumer-replay
+run_demo_compose 60s producer-replay data-pipeline \
     -v "$WORK_DIR/historical-replay:/app/demo-cache:ro" dev \
     python -m irrigation_edge_ai.weather_producer \
     --csv /app/demo-cache/weather.csv --interval 0
-wait_consumer "$WORK_DIR/consume-replay.log"
+wait_consumer
 database_counts="$(
     run_timeout 15s docker compose --profile data-pipeline exec -T postgres sh -lc \
         'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT COUNT(*), COUNT(DISTINCT event_id) FROM weather_measurements WHERE latitude = 30.3342 AND longitude = -9.4972 AND observation_date BETWEEN DATE '\''2021-01-01'\'' AND DATE '\''2021-01-20'\'';"'
@@ -314,14 +394,10 @@ database_counts="$(
 printf 'PostgreSQL: total=20, event_id distincts=20 après deux rejeux.\n'
 
 step "Détection et traçabilité d'un événement invalide de démonstration"
-anomaly_marker="TMGROUP-26-invalid-demo"
-run_timeout 20s docker compose --profile data-pipeline exec -T kafka \
-    /opt/kafka/bin/kafka-console-consumer.sh \
-    --bootstrap-server localhost:9092 --topic anomalies \
-    --from-beginning --timeout-ms 5000 >"$WORK_DIR/anomalies.jsonl" 2>/dev/null || true
-if ! grep -qF "$anomaly_marker" "$WORK_DIR/anomalies.jsonl"; then
-    start_consumer 1 "$WORK_DIR/consume-anomaly.log"
-    docker compose --profile data-pipeline run --rm -T dev python - "$anomaly_marker" <<'PY'
+printf 'Marqueur unique de cette exécution : %s\n' "$ANOMALY_MARKER"
+start_consumer 1 consumer-anomaly
+run_demo_compose 60s anomaly-publisher data-pipeline \
+    dev python - "$ANOMALY_MARKER" <<'PY'
 import json
 import sys
 from kafka import KafkaProducer
@@ -349,19 +425,20 @@ finally:
     producer.close()
 print(f"Événement invalide identifié publié : {marker}")
 PY
-    wait_consumer "$WORK_DIR/consume-anomaly.log"
-fi
-run_timeout 20s docker compose --profile data-pipeline exec -T kafka \
+wait_consumer
+run_timeout 30s docker compose --profile data-pipeline exec -T kafka \
     /opt/kafka/bin/kafka-console-consumer.sh \
     --bootstrap-server localhost:9092 --topic anomalies \
-    --from-beginning --timeout-ms 5000 >"$WORK_DIR/anomalies-verified.jsonl" 2>/dev/null || true
-grep -qF "$anomaly_marker" "$WORK_DIR/anomalies-verified.jsonl" \
+    --from-beginning --timeout-ms 15000 \
+    >"$WORK_DIR/anomalies-verified.jsonl" 2>/dev/null || true
+grep -qF "$ANOMALY_MARKER" "$WORK_DIR/anomalies-verified.jsonl" \
     || fail "Le marqueur du test invalide n'a pas été trouvé dans anomalies."
-printf 'Topic anomalies : marqueur %s retrouvé dans le message brut.\n' "$anomaly_marker"
+printf 'Topic anomalies : marqueur %s retrouvé après injection.\n' "$ANOMALY_MARKER"
 
 step "Exécution hors ligne du DAG Airflow avec son cache Open-Meteo"
 run_timeout 150s docker compose --profile airflow up -d --wait --wait-timeout 90 airflow-postgres
-run_timeout 240s docker compose --profile airflow run --rm -T --no-deps airflow \
+run_demo_compose 240s airflow-test airflow \
+    --no-deps airflow \
     airflow dags test irrigation_daily_dataops "$AIRFLOW_ISSUE_DATE" \
     --conf "{\"issue_date\":\"$AIRFLOW_ISSUE_DATE\",\"offline\":true}"
 
