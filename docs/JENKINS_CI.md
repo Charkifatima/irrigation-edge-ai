@@ -21,7 +21,7 @@ L’architecture retenue ajoute un agent SSH Python isolé, sans remplacer, arr�
 Le [`Jenkinsfile`](../Jenkinsfile) est une Declarative Pipeline. Elle cible le label `irrigation-python` pour exécuter les builds hors du contrôleur et utilise `checkout scm` pour récupérer le commit sélectionné par Jenkins ; aucune branche n’est codée en dur.
 
 1. **Checkout** — récupère le commit fourni par la configuration SCM du job.
-2. **Setup Python** — sélectionne Python 3.11 ou `python3` (qui doit être 3.11+), crée `.venv`, installe les versions CI figées (`pip` 25.3, `setuptools` 80.9.0, Ruff 0.14.4 et Pytest 8.4.2), puis installe le projet avec l’extra `registry` (`.[registry]`). MLflow est requis par le test unitaire qui vérifie l’appel d’enregistrement du modèle; aucun serveur MLflow n’est démarré par la CI.
+2. **Setup Python** — sélectionne Python 3.11 ou `python3` (qui doit être 3.11+), crée `.venv`, installe les versions CI figées (`pip` 25.3, `setuptools` 80.9.0, Ruff 0.14.4 et Pytest 8.4.2), puis installe le projet avec les extras `registry` et `edge` (`.[registry,edge]`). MLflow est requis par le test unitaire qui vérifie l’appel d’enregistrement du modèle; aucun serveur MLflow n’est démarré par la CI.
 3. **Lint** — exécute `ruff check src tests`. Toute erreur Ruff fait échouer le build.
 4. **Tests** — `python -m pytest` collecte également les tests `unittest` et écrit `reports/pytest.xml` au format JUnit.
 5. **Publication** — le plugin JUnit affiche les résultats dans Jenkins. Si les tests échouent, le bloc `post` publie tout de même le XML généré. L’absence de rapport après des tests réussis est une erreur.
@@ -50,7 +50,7 @@ L’agent reproductible est défini dans [`ci/jenkins-agent/`](../ci/jenkins-age
 - Git `2.39.5`, OpenSSH server `9.2p1` et Java 17 installés depuis les versions Debian Bookworm épinglées dans le Dockerfile ;
 - `pip` et `venv` de l’image Python, sans cache pip dans le système de fichiers en lecture seule ;
 - ressources limitées à 512 Mio, 1 CPU et 128 processus ;
-- système de fichiers en lecture seule, répertoire de travail temporaire, accès SSH par clé uniquement ;
+- système de fichiers racine en lecture seule, volumes Docker dédiés au workspace et à `/tmp` sur disque, accès SSH par clé uniquement ;
 - réseau Docker existant du contrôleur, sans publication de port ni montage du socket Docker.
 
 L’image fournit Python, Git et Java ; Ruff, Pytest et les dépendances CI sont installés dans le virtualenv éphémère par le pipeline. Les builds de Pull Requests exécutent du code sur cet agent : ne lui fournir aucun secret de déploiement ou identifiant privilégié.
@@ -123,7 +123,7 @@ Depuis la racine du dépôt, avec Python 3.11+ :
 ```bash
 python3.11 -m venv .venv
 .venv/bin/python -m pip install "pip==25.3" "setuptools==80.9.0" "ruff==0.14.4" "pytest==8.4.2"
-.venv/bin/python -m pip install --no-build-isolation -e ".[registry]"
+.venv/bin/python -m pip install --no-build-isolation -e ".[registry,edge]"
 .venv/bin/ruff check src tests
 mkdir -p reports
 .venv/bin/python -m pytest -q tests --junitxml=reports/pytest.xml
@@ -150,6 +150,25 @@ Le fichier `reports/pytest.xml` est un artefact local de validation. Jenkins col
 | Rapport JUnit absent ou invalide | Vérifier que la commande Pytest a été exécutée et que le plugin Jenkins **JUnit** est installé/à jour. |
 | Aucun build après une PR | Vérifier le webhook, son URL HTTPS publique, les événements choisis, le scan Multibranch et les journaux Jenkins. |
 | Aucun statut dans GitHub | Vérifier les identifiants Jenkins, leurs permissions d’écriture de statuts/checks, puis construire une PR et relever le nom exact du check. |
+
+## Corriger un agent hors ligne pour manque d’espace disque ou temporaire
+
+Les anciens montages tmpfs limitaient `/home/ci/agent` à 384 Mio et `/tmp` à 32 Mio. Jenkins pouvait donc désactiver l’agent malgré un disque hôte suffisamment libre. Les deux chemins utilisent désormais des volumes Docker sur disque : `irrigation-jenkins-agent-workspace` et `irrigation-jenkins-agent-tmp`. Le montage `/run` reste en tmpfs, la racine reste en lecture seule et les limites CPU/RAM restent inchangées. Les données de ces volumes persistent après la recréation ; le pipeline continue à nettoyer son workspace.
+
+Avant toute recréation, laisser terminer ou annuler les builds concernés. Vérifier l’espace hôte disponible, puis depuis la racine du dépôt :
+
+```bash
+docker compose -f ci/jenkins-agent/compose.yaml config --quiet
+docker compose -f ci/jenkins-agent/compose.yaml up -d --force-recreate python-agent
+docker compose -f ci/jenkins-agent/compose.yaml ps
+docker compose -f ci/jenkins-agent/compose.yaml exec python-agent df -h /home/ci/agent /tmp
+docker compose -f ci/jenkins-agent/compose.yaml exec python-agent stat -c '%a %u:%g %n' /home/ci/agent /tmp
+docker compose -f ci/jenkins-agent/compose.yaml exec -u ci python-agent sh -c 'test -w /home/ci/agent && test -w /tmp && test -x /home/ci/agent && test -x /tmp'
+````
+
+Les permissions attendues pour les volumes neufs, initialisés par Docker depuis l’image, sont `750 10001:10001` sur le workspace et `1777 0:0` sur `/tmp`. Si elles ne correspondent pas, ne pas relâcher les permissions ni désactiver les protections : vérifier l’origine et l’initialisation des volumes avant de lancer des builds. Les volumes existants ne sont pas réinitialisés par Docker. Ne jamais supprimer le volume des clés SSH pour corriger un manque d’espace.
+
+Dans Jenkins → Nodes, actualiser les moniteurs, puis remettre `irrigation-python-agent` en ligne si nécessaire. Conserver le contrôleur (idéalement 0 exécuteur), et un seul exécuteur sur l’agent. Lancer un build et vérifier le résultat JUnit. La recréation de l’agent ne doit pas toucher au contrôleur ni à ses données. Cette correction de stockage reste à valider sur l’instance locale.
 
 ## Vérifier l’agent et les ressources
 

@@ -21,9 +21,10 @@ services:
       - SYS_CHROOT
     tmpfs:
       - /run:size=16m,mode=0755
-      - /tmp:size=32m,mode=1777
-      - /home/ci/agent:size=384m,uid=10001,gid=10001,mode=0750,exec
     volumes:
+      # Disk-backed storage for Jenkins workspace and package installation.
+      - agent_workspace:/home/ci/agent
+      - agent_tmp:/tmp
       - ssh_host_keys:/var/lib/jenkins-agent/hostkeys
       - ./.secrets/authorized_keys:/run/secrets/authorized_keys:ro
     networks:
@@ -42,6 +43,10 @@ services:
       start_period: 10s
 
 volumes:
+  agent_workspace:
+    name: irrigation-jenkins-agent-workspace
+  agent_tmp:
+    name: irrigation-jenkins-agent-tmp
   ssh_host_keys:
     name: irrigation-jenkins-agent-hostkeys
 
