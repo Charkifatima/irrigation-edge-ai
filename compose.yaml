@@ -56,10 +56,13 @@ services:
       HISTORICAL_DATA_PATH: /app/datasets/tmg14/weather_2021_2025.csv
       MODEL_PATH: /app/models/irrigation_proxy/selected_model.joblib
       MODEL_METADATA_PATH: /app/models/irrigation_proxy/run_metrics.json
+      EDGE_API_URL: ${EDGE_API_URL:-http://edge-api:8000}
+      DATAOPS_REPORTS_PATH: /app/data/airflow/output/reports/irrigation_daily_dataops
       MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
       PYTHONPATH: /app
     volumes:
       - ./models:/app/models:ro
+      - ./data/airflow/output:/app/data/airflow/output:ro
     command:
       - streamlit
       - run

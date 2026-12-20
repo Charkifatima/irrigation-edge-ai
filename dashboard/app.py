@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+import math
 import os
 from pathlib import Path
 
@@ -16,11 +17,26 @@ from dashboard.services.data import (
     load_dashboard_data,
     quality_summary,
 )
-from dashboard.services.model import DEFAULT_MODEL_PATH, predict_observation
+from dashboard.services.dataops import (
+    DEFAULT_REPORTS_PATH,
+    PipelineHistory,
+    load_pipeline_history,
+)
+from dashboard.services.model import (
+    DEFAULT_MODEL_PATH,
+    build_prediction_features,
+    load_local_model_metadata,
+    predict_observation,
+)
 from dashboard.services.monitoring import (
+    DEFAULT_EDGE_API_URL,
     DEFAULT_METRICS_PATH,
+    EdgeAPIError,
+    edge_api_health,
+    load_mlflow_run,
     load_model_info,
     mlflow_health,
+    predict_with_edge_api,
 )
 from irrigation_edge_ai.modeling import ModelingError
 
@@ -35,6 +51,18 @@ st.set_page_config(
 @st.cache_data(ttl=60, show_spinner=False)
 def get_dashboard_data(dataset_path: str) -> DashboardData:
     return load_dashboard_data(Path(dataset_path))
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def get_pipeline_history(report_path: str) -> PipelineHistory:
+    return load_pipeline_history(Path(report_path))
+
+
+@st.cache_data(ttl=10, show_spinner=False)
+def get_edge_health(
+    base_url: str,
+) -> tuple[bool, str, dict[str, object] | None]:
+    return edge_api_health(base_url)
 
 
 def _display_value(value: object, unit: str, digits: int = 1) -> str:
@@ -58,19 +86,78 @@ def _latest_observation(observations: pd.DataFrame) -> pd.Series | None:
     return observations.sort_values("date").iloc[-1]
 
 
-@st.cache_data(ttl=300, show_spinner=False)
-def _cached_prediction(
+@st.cache_data(ttl=60, show_spinner=False)
+def _cached_edge_prediction(
     observations: pd.DataFrame,
     parcel: str,
     issue_date: date,
-    model_path: str,
+    base_url: str,
+    model_version: str,
 ) -> dict[str, object]:
-    return predict_observation(
+    features = build_prediction_features(
         observations,
         parcel=parcel,
         issue_date=issue_date,
-        model_path=Path(model_path),
     )
+    result = predict_with_edge_api(features, base_url)
+    if result.get("model_version") != model_version:
+        raise EdgeAPIError(
+            "La version de /predict ne correspond pas à la version annoncée "
+            "par /health."
+        )
+    return result
+
+
+def _prediction_result(
+    observations: pd.DataFrame,
+    *,
+    parcel: str,
+    issue_date: date,
+    model_path: Path,
+    edge_url: str,
+    edge_available: bool,
+    edge_health: dict[str, object] | None,
+) -> tuple[dict[str, object], dict[str, object]]:
+    if edge_available:
+        result = _cached_edge_prediction(
+            observations,
+            parcel,
+            issue_date,
+            edge_url,
+            str((edge_health or {}).get("model_version", "")),
+        )
+        if result.get("target") != "net_irrigation_proxy_mm_day":
+            raise EdgeAPIError("La cible de l'API Edge est incompatible.")
+        if "proxy" not in str(result.get("target_status", "")).lower():
+            raise EdgeAPIError("La cible Edge n'est pas identifiée comme proxy.")
+        return result, {
+            "algorithm": result.get("algorithm"),
+            "model_version": result.get("model_version"),
+            "source": result.get("source"),
+            "target_status": result.get("target_status"),
+            "unit": result.get("unit"),
+            "horizon_days": result.get("horizon_days"),
+            "mode": "API Edge",
+        }
+
+    build_prediction_features(
+        observations,
+        parcel=parcel,
+        issue_date=issue_date,
+    )
+    metadata, error = load_local_model_metadata(model_path)
+    if metadata is None:
+        raise ModelingError(
+            "API Edge indisponible et modèle local indisponible : "
+            f"{error or 'métadonnées absentes'}"
+        )
+    result = predict_observation(
+        observations,
+        parcel=parcel,
+        issue_date=issue_date,
+        model_path=model_path,
+    )
+    return result, {**metadata, "mode": "Modèle local"}
 
 
 def _show_data_health(data: DashboardData) -> None:
@@ -86,78 +173,81 @@ def _show_data_health(data: DashboardData) -> None:
         st.caption(f"Tables de capteurs : {data.sensor_status}")
 
 
-def _overview(data: DashboardData, selected_parcel: str) -> None:
+def _overview(
+    data: DashboardData,
+    selected_parcel: str,
+    edge_url: str,
+    edge_available: bool,
+    edge_health: dict[str, object] | None,
+) -> None:
     st.title("Irrigation Edge AI")
     st.write(
         "Prototype de démonstration pour explorer les données météo et "
         "le proxy de besoin en irrigation J+1."
     )
-    st.caption(
-        f"Parcelle / point sélectionné : {selected_parcel} · "
-        f"Origine : {data.source}"
-    )
+    st.caption(f"Parcelle / point sélectionné : {selected_parcel} · {data.source}")
 
-    selected = data.observations.loc[
-        data.observations["parcel"] == selected_parcel
+    selected = data.weather_observations.loc[
+        data.weather_observations["parcel"] == selected_parcel
     ]
     latest = _latest_observation(selected)
     if latest is None:
-        st.info("Aucune observation disponible pour cette parcelle.")
+        st.info("Aucune observation météo quotidienne disponible pour cette parcelle.")
         return
 
     model_path = Path(os.getenv("MODEL_PATH", DEFAULT_MODEL_PATH))
     prediction_value = "Non disponible"
+    model_details = None
     prediction_error = None
-    if model_path.is_file():
-        try:
-            result = _cached_prediction(
-                selected,
-                selected_parcel,
-                latest["date"].date(),
-                str(model_path),
-            )
-            prediction_value = (
-                f"{result['prediction_mm_day']:.3f} {result['unit']}"
-            )
-        except (ModelingError, OSError, ValueError, KeyError) as error:
-            prediction_error = str(error)
+    try:
+        result, model_details = _prediction_result(
+            selected,
+            parcel=selected_parcel,
+            issue_date=latest["date"].date(),
+            model_path=model_path,
+            edge_url=edge_url,
+            edge_available=edge_available,
+            edge_health=edge_health,
+        )
+        prediction_value = f"{result['prediction_mm_day']:.3f} {result['unit']}"
+    except (ModelingError, EdgeAPIError, OSError, ValueError, KeyError) as error:
+        prediction_error = str(error)
 
     indicators = [
         (
-            "Température (dernière observation)",
+            "Température moyenne (dernière météo)",
             _display_value(latest["temperature_mean_c"], "°C"),
         ),
         ("Humidité relative", _display_value(latest["relative_humidity_mean_pct"], "%")),
         ("Précipitations", _display_value(latest["precipitation_sum_mm"], "mm/jour")),
+        ("Besoin prédit J+1 (proxy)", prediction_value),
+        ("Dernière observation météo", latest["date"].strftime("%Y-%m-%d")),
     ]
-    if selected["soil_moisture_pct"].notna().any():
-        indicators.append(
-            ("Humidité du sol", _display_value(latest["soil_moisture_pct"], "%"))
-        )
-    indicators.extend(
-        [
-            ("Besoin prédit J+1 (proxy)", prediction_value),
-            ("Dernière mise à jour", latest["date"].strftime("%Y-%m-%d")),
-        ]
-    )
     for column, (label, value) in zip(st.columns(len(indicators)), indicators):
         column.metric(label, value)
     st.caption(
-        "Dernière observation : "
-        f"{latest['date'].strftime('%Y-%m-%d %H:%M UTC')} · "
-        "horizon du modèle : J+1 · ce n'est pas une mesure météo en temps réel."
+        f"Origine météo : {latest['source']} · horizon du modèle : J+1 · "
+        "les données ne sont pas des mesures météo en temps réel."
     )
+    if model_details:
+        st.caption(
+            f"Modèle utilisé : {model_details.get('algorithm') or 'Non disponible'} · "
+            f"version : {model_details.get('model_version') or 'Non disponible'} · "
+            f"provenance : {model_details.get('source') or 'Non disponible'} · "
+            f"horizon : J+{model_details.get('horizon_days') or 'Non disponible'}"
+        )
     if prediction_error:
         st.warning(f"Prédiction indisponible : {prediction_error}")
 
 
 def _data_visualization(
-    observations: pd.DataFrame,
+    weather_observations: pd.DataFrame,
+    sensor_measurements: pd.DataFrame,
     selected_parcel: str,
 ) -> None:
     st.header("Visualisation des données")
     period = st.selectbox(
-        "Période (par rapport à la dernière observation)",
+        "Période (par rapport à la dernière observation météo)",
         ("30 jours", "90 jours", "365 jours", "Toute la période"),
     )
     period_days = {
@@ -166,38 +256,71 @@ def _data_visualization(
         "365 jours": 365,
         "Toute la période": None,
     }[period]
-    parcel_data = observations.loc[observations["parcel"] == selected_parcel]
-    filtered = _filtered_observations(parcel_data, period_days)
-    st.caption(f"{len(filtered)} observations affichées · {selected_parcel}")
-    if filtered.empty:
-        st.info("Aucune observation à afficher sur la période choisie.")
-        return
+    weather = weather_observations.loc[
+        weather_observations["parcel"] == selected_parcel
+    ]
+    if weather.empty:
+        st.info("Aucune observation météo quotidienne pour cette parcelle.")
+    else:
+        filtered = _filtered_observations(weather, period_days)
+        st.caption(f"{len(filtered)} observations météo quotidiennes affichées")
+        for column, title, unit in (
+            ("temperature_mean_c", "Température moyenne météo", "°C"),
+            ("relative_humidity_mean_pct", "Humidité relative météo", "%"),
+            ("precipitation_sum_mm", "Précipitations météo", "mm/jour"),
+            ("et0_fao_mm", "Évapotranspiration de référence", "mm/jour"),
+        ):
+            chart_data = filtered.loc[filtered[column].notna()]
+            if chart_data.empty:
+                st.info(f"{title} : aucune valeur disponible.")
+                continue
+            figure = px.line(
+                chart_data,
+                x="date",
+                y=column,
+                title=title,
+                labels={"date": "Date", column: unit},
+                markers=True,
+            )
+            st.plotly_chart(figure, width="stretch")
+        st.dataframe(
+            filtered.sort_values("date", ascending=False).head(20),
+            width="stretch",
+            hide_index=True,
+        )
 
-    charts = (
-        ("temperature_mean_c", "Température moyenne", "°C"),
-        ("relative_humidity_mean_pct", "Humidité relative", "%"),
-        ("precipitation_sum_mm", "Précipitations", "mm/jour"),
-        ("soil_moisture_pct", "Humidité du sol", "%"),
+    st.subheader("Mesures capteurs")
+    sensors = sensor_measurements.loc[
+        sensor_measurements["parcel"] == selected_parcel
+    ]
+    if sensors.empty:
+        st.info("Aucune mesure capteur disponible pour cette parcelle.")
+        return
+    sensor_period = _filtered_observations(sensors, period_days)
+    st.caption(
+        f"{len(sensor_period)} mesures capteurs affichées · "
+        "série distincte des observations météo quotidiennes"
     )
-    for column, title, unit in charts:
-        chart_data = filtered.loc[filtered[column].notna()]
+    for column, title, unit in (
+        ("air_temperature_c", "Température mesurée par capteur", "°C"),
+        ("relative_humidity_pct", "Humidité mesurée par capteur", "%"),
+        ("soil_moisture_pct", "Humidité du sol mesurée par capteur", "%"),
+    ):
+        chart_data = sensor_period.loc[sensor_period[column].notna()]
         if chart_data.empty:
-            if column == "soil_moisture_pct":
-                st.info("Humidité du sol : aucune mesure disponible.")
-            else:
-                st.warning(f"{title} : aucune valeur disponible.")
             continue
         figure = px.line(
             chart_data,
             x="date",
             y=column,
+            color="sensor_id",
             title=title,
-            labels={"date": "Date", column: unit},
+            labels={"date": "Horodatage", column: unit, "sensor_id": "Capteur"},
             markers=True,
         )
         st.plotly_chart(figure, width="stretch")
     st.dataframe(
-        filtered.sort_values("date", ascending=False).head(20),
+        sensor_period.sort_values("date", ascending=False).head(20),
         width="stretch",
         hide_index=True,
     )
@@ -206,6 +329,9 @@ def _data_visualization(
 def _prediction(
     data: DashboardData,
     selected_parcel: str,
+    edge_url: str,
+    edge_available: bool,
+    edge_health: dict[str, object] | None,
 ) -> None:
     st.header("Prédiction IA")
     st.warning(
@@ -213,18 +339,11 @@ def _prediction(
         "d'irrigation terrain ni un conseil agronomique. Les données disponibles "
         "sont historiques ou rejouées."
     )
-    if not Path(os.getenv("MODEL_PATH", DEFAULT_MODEL_PATH)).is_file():
-        st.error(
-            "Modèle local indisponible. Entraînez le modèle existant avec "
-            "`python -m irrigation_edge_ai.modeling train` avant toute prédiction."
-        )
-        return
-
-    parcel_data = data.observations.loc[
-        data.observations["parcel"] == selected_parcel
+    parcel_data = data.weather_observations.loc[
+        data.weather_observations["parcel"] == selected_parcel
     ].sort_values("date")
     if parcel_data.empty:
-        st.info("Aucune observation existante ne peut être sélectionnée.")
+        st.info("Aucune observation météo quotidienne ne peut être sélectionnée.")
         return
     available_dates = [
         timestamp.date()
@@ -236,16 +355,44 @@ def _prediction(
         index=len(available_dates) - 1,
         format_func=date.isoformat,
     )
-    st.caption(f"Horizon : J+1, soit le {issue_date + timedelta(days=1)}.")
-    if st.button("Exécuter le modèle entraîné", type="primary"):
+    st.caption(
+        f"Horizon demandé : J+1, soit le {issue_date + timedelta(days=1)}. "
+        "Seules huit observations météo quotidiennes complètes et uniques "
+        "sont compatibles."
+    )
+    try:
+        build_prediction_features(
+            parcel_data,
+            parcel=selected_parcel,
+            issue_date=issue_date,
+        )
+        input_error = None
+    except ModelingError as error:
+        input_error = str(error)
+        st.warning(f"Fenêtre météo incompatible : {input_error}")
+
+    model_path = Path(os.getenv("MODEL_PATH", DEFAULT_MODEL_PATH))
+    if not edge_available and not model_path.is_file():
+        st.info(
+            "L'API Edge est indisponible et aucun artefact local n'est chargé. "
+            "La prédiction est désactivée."
+        )
+    if st.button(
+        "Exécuter le modèle disponible",
+        type="primary",
+        disabled=input_error is not None,
+    ):
         try:
-            result = predict_observation(
-                data.observations,
+            result, model_details = _prediction_result(
+                parcel_data,
                 parcel=selected_parcel,
                 issue_date=issue_date,
-                model_path=Path(os.getenv("MODEL_PATH", DEFAULT_MODEL_PATH)),
+                model_path=model_path,
+                edge_url=edge_url,
+                edge_available=edge_available,
+                edge_health=edge_health,
             )
-        except (ModelingError, OSError, ValueError, KeyError) as error:
+        except (ModelingError, EdgeAPIError, OSError, ValueError, KeyError) as error:
             st.error(f"Prédiction indisponible : {error}")
             return
         info = load_model_info(
@@ -262,11 +409,14 @@ def _prediction(
             f"{result['prediction_mm_day']:.3f} {result['unit']}",
         )
         st.write(
-            f"Modèle : **{result['model']}** · "
-            f"horizon : **{result['horizon_days']} jour** · "
-            f"date cible : **{result['date']}**"
+            f"Mode : **{model_details['mode']}** · "
+            f"modèle : **{model_details.get('algorithm') or result.get('model', 'Non disponible')}** · "
+            f"version : **{model_details.get('model_version') or 'Non disponible'}** · "
+            f"provenance : **{model_details.get('source') or 'Non disponible'}** · "
+            f"unité : **{result['unit']}** · horizon : **J+{result['horizon_days']}** · "
+            f"date cible : **{result.get('date') or issue_date + timedelta(days=1)}**"
         )
-        if result["missing_feature_count"]:
+        if result.get("missing_feature_count", 0):
             st.warning(
                 f"{result['missing_feature_count']} variables du modèle manquent "
                 "et sont imputées par le prétraitement ajusté à l'entraînement."
@@ -278,13 +428,13 @@ def _prediction(
         )
 
 
-def _dataops_monitoring(data: DashboardData) -> None:
+def _dataops_monitoring(data: DashboardData, report_path: str) -> None:
     st.header("DataOps Monitoring")
     _show_data_health(data)
-    summary = quality_summary(data.observations)
-    latest = _latest_observation(data.observations)
+    summary = quality_summary(data.weather_observations)
+    latest = _latest_observation(data.weather_observations)
     columns = st.columns(4)
-    columns[0].metric("Observations disponibles", summary["observations"])
+    columns[0].metric("Observations météo", summary["observations"])
     columns[1].metric(
         "Dernière observation",
         latest["date"].strftime("%Y-%m-%d") if latest is not None else "Non disponible",
@@ -304,20 +454,75 @@ def _dataops_monitoring(data: DashboardData) -> None:
         ),
     )
     st.write(f"Sources : {data.source}")
-    st.write("Dernier pipeline Airflow : **Non disponible**")
-    st.caption(
-        "Aucun DAG Airflow versionné ni rapport d'exécution configuré dans "
-        "ce dépôt. Aucun statut de succès n'est supposé."
-    )
-    st.write("API FastAPI : **Non disponible**")
-    st.caption(
-        "Aucun service ou endpoint `/predict` FastAPI n'est présent dans "
-        "le dépôt. Les prédictions utilisent le modèle local existant."
-    )
+    history = get_pipeline_history(report_path)
+    st.subheader("Pipeline irrigation_daily_dataops")
+    if history.latest is None:
+        st.info("Aucun rapport d'exécution disponible.")
+    else:
+        latest_run = history.latest
+        if latest_run.status == "SUCCESS":
+            st.success(f"Dernière exécution : {latest_run.status}")
+        else:
+            st.error(f"Dernière exécution : {latest_run.status}")
+        run_columns = st.columns(4)
+        run_columns[0].metric(
+            "Date d'exécution",
+            latest_run.execution_at or latest_run.issue_date or "Non disponible",
+        )
+        run_columns[1].metric(
+            "Durée",
+            (
+                f"{latest_run.duration_seconds:.3f} s"
+                if latest_run.duration_seconds is not None
+                else "Non disponible"
+            ),
+        )
+        run_columns[2].metric(
+            "Observations traitées",
+            (
+                str(latest_run.observations_processed)
+                if latest_run.observations_processed is not None
+                else "Non disponible"
+            ),
+        )
+        run_columns[3].metric("Run ID", latest_run.run_id)
+        st.caption(
+            f"Date logique : {latest_run.issue_date or 'Non disponible'} · "
+            f"horodatage : {latest_run.execution_time_source}"
+        )
+        if latest_run.errors:
+            st.error("Erreurs : " + " · ".join(latest_run.errors))
+        elif latest_run.status == "SUCCESS":
+            st.caption("Le rapport ne signale aucune erreur.")
+    for error in history.errors:
+        st.warning(f"Rapport DataOps : {error}")
+    if history.runs:
+        st.dataframe(
+            [
+                {
+                    "Run ID": run.run_id,
+                    "Statut": run.status,
+                    "Date d'exécution": run.execution_at,
+                    "Date logique": run.issue_date,
+                    "Durée (s)": run.duration_seconds,
+                    "Observations": run.observations_processed,
+                    "Erreurs": " · ".join(run.errors),
+                }
+                for run in history.runs
+            ],
+            width="stretch",
+            hide_index=True,
+        )
 
 
-def _model_monitoring() -> None:
+def _model_monitoring(
+    edge_url: str,
+    edge_available: bool,
+    edge_message: str,
+    edge_health: dict[str, object] | None,
+) -> None:
     st.header("Model Monitoring")
+    tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
     info = load_model_info(Path(os.getenv("MODEL_METADATA_PATH", DEFAULT_METRICS_PATH)))
     if info.metadata is None:
         st.info(f"Métadonnées modèle : Non disponible ({info.error})")
@@ -328,29 +533,45 @@ def _model_monitoring() -> None:
         training_data = metadata.get("input", {})
         mlflow = metadata.get("mlflow", {})
         st.write(f"Nom du modèle : **{model_name or 'Non disponible'}**")
-        st.write("Version : **Non disponible** (pas de version Registry locale)")
-        st.write("Date d'entraînement : **Non disponible**")
-        st.write(
-            "Expérience MLflow : "
-            f"**{mlflow.get('experiment_name', 'Non disponible')}**"
+        mlflow_runs = mlflow.get("runs", {})
+        model_run = mlflow_runs.get(model_name, {}) if isinstance(mlflow_runs, dict) else {}
+        run_id = model_run.get("run_id") if isinstance(model_run, dict) else None
+        mlflow_run, mlflow_error = load_mlflow_run(tracking_uri, run_id)
+        measured_metrics = (
+            mlflow_run.get("metrics", {})
+            if mlflow_run is not None
+            else validation
         )
-        cols = st.columns(2)
+        cols = st.columns(3)
         cols[0].metric(
-            "MAE validation (mm/jour)",
-            (
-                f"{validation['mae_mm_day']:.4f}"
-                if "mae_mm_day" in validation
-                else "Non disponible"
-            ),
+            "MAE de validation (mm/jour)",
+            _format_metric(measured_metrics, "mae_mm_day"),
         )
         cols[1].metric(
-            "RMSE validation (mm/jour)",
-            (
-                f"{validation['rmse_mm_day']:.4f}"
-                if "rmse_mm_day" in validation
-                else "Non disponible"
-            ),
+            "RMSE de validation (mm/jour)",
+            _format_metric(measured_metrics, "rmse_mm_day"),
         )
+        cols[2].metric(
+            "Run MLflow",
+            str(run_id or "Non disponible"),
+        )
+        if mlflow_run is not None:
+            st.write(
+                f"Expérience MLflow réelle : **{mlflow_run['experiment_name']}** · "
+                f"statut : **{mlflow_run['status']}** · "
+                f"début : **{mlflow_run['start_time'] or 'Non disponible'}**"
+            )
+            st.caption("Métriques lues dans le run MLflow sélectionné.")
+        else:
+            st.write(
+                "Expérience enregistrée : "
+                f"**{mlflow.get('experiment_name', 'Non disponible')}**"
+            )
+            if mlflow_error:
+                st.caption(
+                    "Serveur/run MLflow non consultable; affichage des métriques "
+                    f"de validation enregistrées avec l'entraînement. {mlflow_error}"
+                )
         st.write(
             "Données d'entraînement : "
             f"{training_data.get('rows', 'Non disponible')} lignes, "
@@ -359,15 +580,50 @@ def _model_monitoring() -> None:
         )
         st.write(f"Statut de tracking enregistré : {mlflow.get('status', 'Non disponible')}")
         st.caption(
-            "MAE/RMSE sont des métriques de validation 2024 calculées contre "
+            "Les MAE/RMSE sont des métriques mesurées pendant la validation "
+            "temporelle 2024 contre "
             "le proxy agronomique uniquement, pas contre une irrigation mesurée."
         )
 
-    tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
+    if edge_available:
+        st.write(
+            f"Backend actif : **API Edge** · version de `/health` : "
+            f"**{(edge_health or {}).get('model_version', 'Non disponible')}**"
+        )
+        st.caption(f"Endpoint configuré : {edge_url}/health et {edge_url}/predict.")
+        st.caption(
+            "La provenance, l'unité et l'horizon du modèle servi sont "
+            "affichés avec chaque réponse réelle de `/predict`."
+        )
+    else:
+        local_metadata, local_error = load_local_model_metadata(
+            Path(os.getenv("MODEL_PATH", DEFAULT_MODEL_PATH))
+        )
+        if local_metadata is not None:
+            st.write(
+                f"Backend actif : **modèle local** · version : "
+                f"**{local_metadata.get('model_version') or 'Non disponible'}** · "
+                f"provenance : **{local_metadata['source']}** · "
+                f"unité : **{local_metadata['unit']}** · "
+                f"horizon : **J+{local_metadata['horizon_days']}**"
+            )
+            st.caption(
+                "API Edge indisponible; le mode local documenté est utilisé. "
+                f"État de l'API : {edge_message}"
+            )
+        else:
+            st.write(
+                f"API Edge : **Non disponible** ({edge_message}); "
+                f"modèle local : **Non disponible** ({local_error or 'absent'})."
+            )
+
     available, message = mlflow_health(tracking_uri)
     st.write(f"Serveur MLflow : **{'Disponible' if available else 'Non disponible'}**")
     if not available:
         st.caption(message)
+    st.write(f"API Edge : **{'Disponible' if edge_available else 'Non disponible'}**")
+    if not edge_available:
+        st.caption(edge_message)
     st.write("Suivi de dérive : **Non disponible**")
     st.caption(
         "Aucune distribution de référence exploitable n'est enregistrée. "
@@ -379,30 +635,57 @@ def _model_monitoring() -> None:
     )
 
 
+def _format_metric(metrics: object, key: str) -> str:
+    if not isinstance(metrics, dict):
+        return "Non disponible"
+    value = metrics.get(key)
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(float(value))
+    ):
+        return "Non disponible"
+    return f"{value:.4f}"
+
+
 def _quality(data: DashboardData, selected_parcel: str) -> None:
     st.header("Qualité des données et capteurs")
-    selected = data.observations.loc[
-        data.observations["parcel"] == selected_parcel
+    weather = data.weather_observations.loc[
+        data.weather_observations["parcel"] == selected_parcel
     ]
-    summary = quality_summary(selected)
-    columns = st.columns(4)
-    columns[0].metric("Observations", summary["observations"])
-    columns[1].metric("Observations valides", summary["valid_observations"])
-    columns[2].metric("Valeurs manquantes", summary["missing_values"])
-    columns[3].metric("Observations anormales", summary["anomalous_observations"])
-
-    if selected.empty:
-        st.info("Dernière observation : Non disponible")
-        return
-    latest = _latest_observation(selected)
-    st.write(
-        "Dernière observation reçue : "
-        f"{latest['date'].strftime('%Y-%m-%d %H:%M UTC')}"
+    sensors = data.sensor_measurements.loc[
+        data.sensor_measurements["parcel"] == selected_parcel
+    ]
+    weather_summary = quality_summary(weather)
+    sensor_summary = quality_summary(sensors)
+    columns = st.columns(5)
+    columns[0].metric("Observations météo", weather_summary["observations"])
+    columns[1].metric("Mesures capteurs", sensor_summary["observations"])
+    columns[2].metric("Valeurs météo manquantes", weather_summary["missing_values"])
+    columns[3].metric(
+        "Anomalies météo",
+        weather_summary["anomalous_observations"],
     )
-    if selected["simulated"].notna().any():
-        simulated_count = int(selected["simulated"].fillna(False).sum())
+    columns[4].metric(
+        "Anomalies capteurs",
+        sensor_summary["anomalous_observations"],
+    )
+    if not weather.empty:
+        latest_weather = _latest_observation(weather)
+        st.write(
+            "Dernière observation météo quotidienne : "
+            f"{latest_weather['date'].strftime('%Y-%m-%d')}"
+        )
+    if not sensors.empty:
+        latest_sensor = _latest_observation(sensors)
+        st.write(
+            "Dernière mesure capteur : "
+            f"{latest_sensor['date'].strftime('%Y-%m-%d %H:%M UTC')}"
+        )
+    if sensors["simulated"].notna().any():
+        simulated_count = int(sensors["simulated"].fillna(False).sum())
         non_simulated_count = int(
-            (selected["simulated"].notna() & ~selected["simulated"].fillna(True)).sum()
+            (sensors["simulated"].notna() & ~sensors["simulated"].fillna(True)).sum()
         )
         st.write(
             f"Mesures marquées simulées : {simulated_count} · "
@@ -413,10 +696,9 @@ def _quality(data: DashboardData, selected_parcel: str) -> None:
                 "Le champ simulé=false ne prouve pas à lui seul qu'un capteur "
                 "physique est opérationnel."
             )
-    else:
-        st.write("Capteurs : Non disponibles · aucune mesure capteur dans cette source")
     st.caption(
-        "Contrôles de plausibilité : température moyenne [-80, 60] °C, "
+        "Observations météo et mesures capteurs sont contrôlées séparément. "
+        "Contrôles de plausibilité : température [-80, 60] °C, "
         "humidité relative et humidité du sol [0, 100] %, précipitations et "
         "ET0 >= 0. Ces seuils génériques détectent des valeurs manifestement "
         "hors plage ; ils ne constituent pas une validation agronomique."
@@ -437,29 +719,62 @@ def main() -> None:
         ),
     )
     dataset_path = os.getenv("HISTORICAL_DATA_PATH", str(DEFAULT_DATASET_PATH))
+    report_path = os.getenv("DATAOPS_REPORTS_PATH", str(DEFAULT_REPORTS_PATH))
     data = get_dashboard_data(dataset_path)
-    observations = data.observations
-    if observations.empty:
+    weather_observations = data.weather_observations
+    sensor_measurements = data.sensor_measurements
+    if weather_observations.empty and sensor_measurements.empty:
         st.error(
-            "Aucune observation disponible. Vérifiez le CSV configuré ou la "
-            "connexion PostgreSQL."
+            "Aucune observation météo ni mesure capteur disponible. "
+            "Vérifiez les sources configurées."
         )
         if data.postgres_error:
             st.caption(data.postgres_error)
         return
 
-    parcels = sorted(observations["parcel"].dropna().unique().tolist())
+    parcels = sorted(
+        set(weather_observations["parcel"].dropna().unique())
+        | set(sensor_measurements["parcel"].dropna().unique())
+    )
     selected_parcel = st.sidebar.selectbox("Parcelle / point météo", parcels)
+    edge_url = os.getenv("EDGE_API_URL", DEFAULT_EDGE_API_URL).strip().rstrip("/")
+    if edge_url:
+        edge_available, edge_message, edge_health = get_edge_health(edge_url)
+    else:
+        edge_available = False
+        edge_message = "désactivée par EDGE_API_URL vide"
+        edge_health = None
     if page == "Vue générale":
-        _overview(data, selected_parcel)
+        _overview(
+            data,
+            selected_parcel,
+            edge_url,
+            edge_available,
+            edge_health,
+        )
     elif page == "Visualisation des données":
-        _data_visualization(observations, selected_parcel)
+        _data_visualization(
+            weather_observations,
+            sensor_measurements,
+            selected_parcel,
+        )
     elif page == "Prédiction IA":
-        _prediction(data, selected_parcel)
+        _prediction(
+            data,
+            selected_parcel,
+            edge_url,
+            edge_available,
+            edge_health,
+        )
     elif page == "DataOps Monitoring":
-        _dataops_monitoring(data)
+        _dataops_monitoring(data, report_path)
     elif page == "Model Monitoring":
-        _model_monitoring()
+        _model_monitoring(
+            edge_url,
+            edge_available,
+            edge_message,
+            edge_health,
+        )
     else:
         _quality(data, selected_parcel)
 

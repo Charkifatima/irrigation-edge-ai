@@ -30,6 +30,9 @@ OBSERVATION_COLUMNS = (
     "source",
     "record_type",
     "simulated",
+    "sensor_id",
+    "air_temperature_c",
+    "relative_humidity_pct",
 )
 DATABASE_VARIABLES = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
 
@@ -43,7 +46,7 @@ WEATHER_QUERY = text(
 )
 SENSOR_QUERY = text(
     """
-    SELECT p.name AS parcel, m.timestamp_utc, m.soil_moisture_pct,
+    SELECT p.name AS parcel, s.id AS sensor_id, m.timestamp_utc, m.soil_moisture_pct,
            m.air_temperature_c, m.relative_humidity_pct, m.simulated
     FROM measurements AS m
     JOIN sensors AS s ON s.id = m.sensor_id
@@ -55,7 +58,8 @@ SENSOR_QUERY = text(
 
 @dataclass(frozen=True)
 class DashboardData:
-    observations: pd.DataFrame
+    weather_observations: pd.DataFrame
+    sensor_measurements: pd.DataFrame
     source: str
     postgres_status: str
     postgres_error: str | None = None
@@ -75,8 +79,22 @@ def _frame(records: list[dict[str, Any]]) -> pd.DataFrame:
             frame[column] = None
     frame = frame.loc[:, OBSERVATION_COLUMNS]
     frame["date"] = pd.to_datetime(frame["date"], utc=True, errors="coerce")
-    for column in (*WEATHER_COLUMNS, "soil_moisture_pct"):
+    if frame["date"].isna().any():
+        raise ValueError("La source contient une date invalide.")
+    for column in (
+        *WEATHER_COLUMNS,
+        "soil_moisture_pct",
+        "air_temperature_c",
+        "relative_humidity_pct",
+    ):
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
+    if frame["record_type"].eq("weather").any():
+        daily_dates = frame.loc[frame["record_type"].eq("weather"), ["parcel", "date"]]
+        duplicate_dates = daily_dates.assign(
+            date=daily_dates["date"].dt.date
+        ).duplicated(["parcel", "date"])
+        if duplicate_dates.any():
+            raise ValueError("La source météo contient des dates quotidiennes dupliquées.")
     return frame.sort_values("date").reset_index(drop=True)
 
 
@@ -93,6 +111,8 @@ def load_historical_data(path: Path = DEFAULT_DATASET_PATH) -> pd.DataFrame:
     dates = pd.to_datetime(frame["date"], utc=True, errors="coerce")
     if dates.isna().any():
         raise ValueError("Le dataset historique contient des dates invalides.")
+    if dates.dt.date.duplicated().any():
+        raise ValueError("Le dataset historique contient des dates dupliquées.")
 
     records: list[dict[str, Any]] = []
     for index, row in frame.iterrows():
@@ -141,14 +161,18 @@ def _weather_records(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
 def _sensor_records(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
     records = []
     for row in rows:
-        simulated = bool(row["simulated"])
+        simulated = row["simulated"]
+        if not isinstance(simulated, bool):
+            raise ValueError("Le champ simulated d'une mesure capteur doit être booléen.")
         records.append(
             {
                 "date": row["timestamp_utc"],
                 "parcel": str(row["parcel"]),
                 "temperature_mean_c": row["air_temperature_c"],
+                "air_temperature_c": row["air_temperature_c"],
                 "precipitation_sum_mm": None,
                 "relative_humidity_mean_pct": row["relative_humidity_pct"],
+                "relative_humidity_pct": row["relative_humidity_pct"],
                 "et0_fao_mm": None,
                 "soil_moisture_pct": row["soil_moisture_pct"],
                 "source": (
@@ -158,21 +182,24 @@ def _sensor_records(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
                 ),
                 "record_type": "sensor",
                 "simulated": simulated,
+                "sensor_id": str(row["sensor_id"]),
             }
         )
     return records
 
 
-def _read_postgres(engine: Engine) -> tuple[list[dict[str, Any]], str]:
+def _read_postgres(
+    engine: Engine,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
     with engine.connect() as connection:
         weather_rows = connection.execute(WEATHER_QUERY).mappings().all()
-        records = _weather_records(list(weather_rows))
+        weather_records = _weather_records(list(weather_rows))
         try:
             sensor_rows = connection.execute(SENSOR_QUERY).mappings().all()
         except SQLAlchemyError as error:
-            return records, f"Non disponible : {error}"
-        records.extend(_sensor_records(list(sensor_rows)))
-    return records, "Disponible"
+            return weather_records, [], f"Non disponible : {error}"
+        sensor_records = _sensor_records(list(sensor_rows))
+    return weather_records, sensor_records, "Disponible"
 
 
 def load_dashboard_data(
@@ -194,43 +221,59 @@ def load_dashboard_data(
         engine = None
         try:
             engine = engine_factory(get_database_url(environment))
-            records, sensor_status = _read_postgres(engine)
-            if records:
+            weather_records, sensor_records, sensor_status = _read_postgres(engine)
+            if weather_records:
                 return DashboardData(
-                    _frame(records),
+                    _frame(weather_records),
+                    _frame(sensor_records),
                     "PostgreSQL · météo et mesures capteurs",
                     "Disponible",
                     sensor_status=sensor_status,
                 )
-            postgres_status = "Disponible · aucune observation"
+            postgres_status = "Disponible · aucune observation météo"
+            if sensor_records:
+                sensor_measurements = _frame(sensor_records)
+                sensor_source = " · mesures capteurs PostgreSQL"
+            else:
+                sensor_measurements = _empty_observations()
+                sensor_source = ""
         except (SQLAlchemyError, ValueError) as error:
             postgres_status = "Indisponible"
             postgres_error = str(error)
+            sensor_measurements = _empty_observations()
         finally:
             if engine is not None:
                 engine.dispose()
     else:
         postgres_error = "Configuration manquante : " + ", ".join(missing)
+        sensor_measurements = _empty_observations()
 
     try:
         observations = load_historical_data(dataset_path)
     except (OSError, pd.errors.EmptyDataError, ValueError) as error:
+        details = [
+            value
+            for value in (postgres_error, f"CSV indisponible : {error}")
+            if value
+        ]
         return DashboardData(
             _empty_observations(),
+            sensor_measurements,
             "Non disponible",
             postgres_status,
-            f"{postgres_error}; CSV indisponible : {error}",
+            "; ".join(details),
             sensor_status,
         )
 
     if postgres_status == "Indisponible":
         source = "CSV historique · PostgreSQL indisponible"
-    elif postgres_status == "Disponible · aucune observation":
-        source = "CSV historique · PostgreSQL vide"
+    elif postgres_status == "Disponible · aucune observation météo":
+        source = f"CSV historique{sensor_source}"
     else:
         source = "CSV historique · PostgreSQL non configuré"
     return DashboardData(
         observations,
+        sensor_measurements,
         source,
         postgres_status,
         postgres_error,
