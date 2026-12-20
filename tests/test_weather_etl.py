@@ -16,7 +16,7 @@ from irrigation_edge_ai.weather_validation import (
     calculate_climatic_deficit,
 )
 
-from irrigation_edge_ai.weather_consumer import process_message
+from irrigation_edge_ai.weather_consumer import main, process_message
 
 
 class WeatherETLTest(unittest.TestCase):
@@ -211,6 +211,43 @@ class WeatherETLTest(unittest.TestCase):
             )
 
         consumer.commit.assert_not_called()
+
+    @patch("irrigation_edge_ai.weather_consumer.get_database_url")
+    @patch("irrigation_edge_ai.weather_consumer.create_engine")
+    @patch("irrigation_edge_ai.weather_consumer.KafkaProducer")
+    @patch("irrigation_edge_ai.weather_consumer.KafkaConsumer")
+    def test_consumer_group_and_offset_reset_are_configurable(
+        self, kafka_consumer, _producer, engine, database_url
+    ):
+        class EmptyConsumer:
+            def __iter__(self):
+                return iter(())
+
+            def close(self):
+                pass
+
+        kafka_consumer.return_value = EmptyConsumer()
+        database_url.return_value = "postgresql://test"
+
+        with patch(
+            "sys.argv",
+            [
+                "weather_consumer",
+                "--max-messages",
+                "1",
+                "--group-id",
+                "tmg26-demo",
+                "--auto-offset-reset",
+                "latest",
+            ],
+        ):
+            main()
+
+        self.assertEqual(kafka_consumer.call_args.kwargs["group_id"], "tmg26-demo")
+        self.assertEqual(
+            kafka_consumer.call_args.kwargs["auto_offset_reset"], "latest"
+        )
+        engine.return_value.dispose.assert_called_once()
 
 
 if __name__ == "__main__":
