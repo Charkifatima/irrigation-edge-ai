@@ -34,7 +34,7 @@ run_timeout() {
 start_consumer() {
     local message_count="$1"
     local log_path="$2"
-    run_timeout 120s docker compose --profile data-pipeline run --rm dev \
+    run_timeout 240s docker compose --profile data-pipeline run --rm -T dev \
         python -m irrigation_edge_ai.weather_consumer \
         --group-id "$DEMO_CONSUMER_GROUP" \
         --auto-offset-reset latest \
@@ -46,7 +46,7 @@ start_consumer() {
             || fail "Le consumer Kafka de démonstration s'est arrêté."
         local group_state
         group_state="$(
-            run_timeout 3s docker compose --profile data-pipeline exec -T kafka \
+            run_timeout 15s docker compose --profile data-pipeline exec -T kafka \
                 /opt/kafka/bin/kafka-consumer-groups.sh \
                 --bootstrap-server localhost:9092 \
                 --describe --group "$DEMO_CONSUMER_GROUP" --state 2>/dev/null || true
@@ -283,7 +283,7 @@ print(
 PY
 
 run_timeout 180s docker compose --profile data-pipeline up -d --wait --wait-timeout 120 kafka postgres
-run_timeout 90s docker compose --profile data-pipeline run --rm dev alembic upgrade head
+run_timeout 90s docker compose --profile data-pipeline run --rm -T dev alembic upgrade head
 for topic in raw_data processed_data anomalies; do
     run_timeout 20s docker compose --profile data-pipeline exec -T kafka \
         /opt/kafka/bin/kafka-topics.sh \
@@ -292,7 +292,7 @@ for topic in raw_data processed_data anomalies; do
 done
 
 start_consumer 20 "$WORK_DIR/consume-first.log"
-run_timeout 60s docker compose --profile data-pipeline run --rm \
+run_timeout 60s docker compose --profile data-pipeline run --rm -T \
     -v "$WORK_DIR/historical-replay:/app/demo-cache:ro" dev \
     python -m irrigation_edge_ai.weather_producer \
     --csv /app/demo-cache/weather.csv --interval 0
@@ -300,7 +300,7 @@ wait_consumer "$WORK_DIR/consume-first.log"
 
 step "Rejeu idempotent des mêmes 20 événements"
 start_consumer 20 "$WORK_DIR/consume-replay.log"
-run_timeout 60s docker compose --profile data-pipeline run --rm \
+run_timeout 60s docker compose --profile data-pipeline run --rm -T \
     -v "$WORK_DIR/historical-replay:/app/demo-cache:ro" dev \
     python -m irrigation_edge_ai.weather_producer \
     --csv /app/demo-cache/weather.csv --interval 0
@@ -321,7 +321,7 @@ run_timeout 20s docker compose --profile data-pipeline exec -T kafka \
     --from-beginning --timeout-ms 5000 >"$WORK_DIR/anomalies.jsonl" 2>/dev/null || true
 if ! grep -qF "$anomaly_marker" "$WORK_DIR/anomalies.jsonl"; then
     start_consumer 1 "$WORK_DIR/consume-anomaly.log"
-    docker compose --profile data-pipeline run --rm dev python - "$anomaly_marker" <<'PY'
+    docker compose --profile data-pipeline run --rm -T dev python - "$anomaly_marker" <<'PY'
 import json
 import sys
 from kafka import KafkaProducer
@@ -361,7 +361,7 @@ printf 'Topic anomalies : marqueur %s retrouvé dans le message brut.\n' "$anoma
 
 step "Exécution hors ligne du DAG Airflow avec son cache Open-Meteo"
 run_timeout 150s docker compose --profile airflow up -d --wait --wait-timeout 90 airflow-postgres
-run_timeout 240s docker compose --profile airflow run --rm --no-deps airflow \
+run_timeout 240s docker compose --profile airflow run --rm -T --no-deps airflow \
     airflow dags test irrigation_daily_dataops "$AIRFLOW_ISSUE_DATE" \
     --conf "{\"issue_date\":\"$AIRFLOW_ISSUE_DATE\",\"offline\":true}"
 
@@ -407,7 +407,7 @@ from dashboard.services.model import (
 
 dataset, model_path = map(Path, sys.argv[1:])
 observations = load_historical_data(dataset)
-parcel = "Aït Melloul"
+parcel = "Aït Melloul · ERA5 (30.25, -9.50)"
 parcel_rows = observations.loc[observations["parcel"] == parcel]
 issue_date = parcel_rows["date"].max().date()
 local = predict_observation(
