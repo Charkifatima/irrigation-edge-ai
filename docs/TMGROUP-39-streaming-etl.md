@@ -234,3 +234,36 @@ Résultat : persistance après migration et recréation validée.
 - Interruption au milieu d'une transaction PostgreSQL non testée.
 - Intégration Airflow et dashboard à vérifier.
 - Revue de la Pull Request par l'équipe nécessaire.
+
+## Validation finale — 10/12/2026
+
+- Synchronisation avec origin/main sans conflit.
+- Reconstruction de l'image Docker dev réussie.
+- 65 tests : 64 réussis, 0 erreur, 1 ignoré (MLflow).
+- Durée des tests : 4,270 secondes.
+- Kafka et PostgreSQL opérationnels.
+- Rejeu de 30 observations historiques d'Aït Melloul.
+- 30 messages traités et 30 doublons ignorés.
+- PostgreSQL : 65 observations, 65 identifiants uniques.
+- Correction du comptage des insertions avec RETURNING.
+- Validation du mécanisme SQL sur une table temporaire.
+
+### Commande de reproduction des tests
+
+```bash
+sudo docker compose --profile data-pipeline up -d --wait kafka postgres
+
+sudo docker compose --profile data-pipeline run --rm \
+  -v "$PWD/datasets:/app/datasets:ro" \
+  -v "$PWD/scripts:/app/scripts:ro" \
+  dev python -m unittest discover -s tests -v
+```
+
+### Intégrations restantes
+
+- Liaison avec le DAG Airflow TMGROUP-40.
+- Liaison avec le dashboard TMGROUP-44.
+- Revue de la pull request par un membre de l'équipe.
+
+Les données utilisées sont historiques et rejouées depuis
+le cache Open-Meteo, et non des mesures terrain en temps réel.

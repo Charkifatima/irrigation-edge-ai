@@ -158,6 +158,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+data/airflow/
 ci/jenkins-agent/.secrets/
 
 # Spyder project settings
@@ -227,5 +228,6 @@ data/raw/*
 !data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
+models/
 mlruns/
 mlartifacts/

@@ -12,11 +12,28 @@ dependencies = [
     "SQLAlchemy>=2.0,<3.0",
     "alembic>=1.14,<2.0",
     "psycopg[binary]>=3.2,<4.0",
+    "pandas>=2.2",
     "kafka-python>=2.0.2,<3.0",
+    "scikit-learn>=1.4,<2.0",
 ]
 
 [project.optional-dependencies]
 mlflow = ["mlflow-skinny==3.18.0"]
+ml = ["joblib>=1.4,<2.0"]
+edge = ["joblib>=1.4,<2.0", "fastapi>=0.115,<1.0", "uvicorn>=0.30,<1.0", "httpx>=0.27,<1.0", "psutil>=6,<9"]
+registry = [
+    "mlflow==3.18.0",
+    "joblib>=1.4,<2.0",
+    "pandas>=2.2",
+    "scikit-learn>=1.4,<2.0",
+    "skops==0.16.0",
+]
+dashboard = [
+    "joblib>=1.4,<2.0",
+    "mlflow-skinny==3.18.0",
+    "plotly>=5.24,<7.0",
+    "streamlit>=1.49,<2.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
