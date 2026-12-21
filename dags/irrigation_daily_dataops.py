@@ -14,6 +14,7 @@ import pendulum
 from airflow import DAG
 from airflow.exceptions import AirflowException
 from airflow.operators.python import PythonOperator
+from airflow.sensors.python import PythonSensor
 from airflow.utils.trigger_rule import TriggerRule
 
 from irrigation_edge_ai.daily_dataops import (
@@ -29,6 +30,15 @@ from irrigation_edge_ai.daily_dataops import (
     validate_weather_rows,
     write_execution_report,
 )
+
+
+from irrigation_edge_ai.airflow_tmg41 import (
+    backfill_period,
+    batch_available,
+    check_completion,
+    execute_backfill,
+)
+from irrigation_edge_ai.pipeline_alerts import airflow_failure_callback
 
 
 DAG_ID = "irrigation_daily_dataops"
@@ -102,6 +112,16 @@ def verify_weather_source(**context: Any) -> dict[str, Any]:
     )
     source["pipeline_started_at_utc"] = execution_started_at.isoformat()
     return source
+
+
+def wait_for_weather_data(**context: Any) -> bool:
+    source = context["ti"].xcom_pull(task_ids="verify_weather_source")
+    if not isinstance(source, dict):
+        raise DataOpsError("La source meteo est absente.")
+    backfill_period(context["dag_run"].conf or {}, source)
+    available = batch_available(source)
+    logger.info("Disponibilite du lot meteo : %s", available)
+    return available
 
 
 def load_weather_data(**context: Any) -> dict[str, Any]:
@@ -178,6 +198,23 @@ def save_prepared_dataset(**context: Any) -> dict[str, Any]:
     }
 
 
+def backfill_weather(**context: Any) -> dict[str, Any]:
+    source = context["ti"].xcom_pull(task_ids="verify_weather_source")
+    return execute_backfill(source, context["dag_run"].conf or {})
+
+
+def check_expected_batch(**context: Any) -> dict[str, Any]:
+    ti = context["ti"]
+    return check_completion(
+        ti.xcom_pull(task_ids="verify_weather_source"),
+        ti.xcom_pull(task_ids="load_weather_data"),
+        ti.xcom_pull(task_ids="check_weather_quality"),
+        ti.xcom_pull(task_ids="save_prepared_dataset"),
+        ti.xcom_pull(task_ids="backfill_weather"),
+        context["dag_run"].conf or {},
+    )
+
+
 def record_task_failure(context: dict[str, Any]) -> None:
     exception = context.get("exception")
     if exception is None:
@@ -209,6 +246,22 @@ def record_task_failure(context: dict[str, Any]) -> None:
         run_id + ".failure",
     )
     logger.error("Échec du traitement; détails enregistrés dans %s", failure_path)
+
+
+def record_failure_and_alert(context: dict[str, Any]) -> None:
+    try:
+        record_task_failure(context)
+    finally:
+        task = context["ti"]
+        duplicate = (
+            task.task_id == REPORT_TASK_ID
+            and isinstance(context.get("exception"), PipelineExecutionFailed)
+        )
+        if os.getenv("TMGROUP41_SMTP_ENABLED", "0") == "1" and not duplicate:
+            try:
+                airflow_failure_callback(context)
+            except Exception:
+                logger.exception("Alerte SMTP non envoyee; echec initial conserve.")
 
 
 def write_run_report(**context: Any) -> dict[str, Any]:
@@ -306,6 +359,8 @@ def write_run_report(**context: Any) -> dict[str, Any]:
         "provenance": source,
         "errors": errors,
         "artifacts": saved,
+        "completion": task_instance.xcom_pull(task_ids="check_expected_batch"),
+        "backfill": task_instance.xcom_pull(task_ids="backfill_weather"),
     }
     report_path = write_execution_report(
         report,
@@ -335,13 +390,21 @@ with DAG(
         "retries": 1,
         "retry_delay": timedelta(minutes=2),
         "execution_timeout": timedelta(minutes=10),
-        "on_failure_callback": record_task_failure,
+        "on_failure_callback": record_failure_and_alert,
     },
     tags=["dataops", "weather", "tmg-40"],
 ) as dag:
     source = PythonOperator(
         task_id="verify_weather_source",
         python_callable=verify_weather_source,
+    )
+    availability = PythonSensor(
+        task_id="wait_for_weather_data",
+        python_callable=wait_for_weather_data,
+        mode="reschedule",
+        poke_interval=5,
+        timeout=60,
+        retries=0,
     )
     load = PythonOperator(
         task_id="load_weather_data",
@@ -363,6 +426,14 @@ with DAG(
         task_id="save_prepared_dataset",
         python_callable=save_prepared_dataset,
     )
+    backfill = PythonOperator(
+        task_id="backfill_weather",
+        python_callable=backfill_weather,
+    )
+    completion = PythonOperator(
+        task_id="check_expected_batch",
+        python_callable=check_expected_batch,
+    )
     report = PythonOperator(
         task_id=REPORT_TASK_ID,
         python_callable=write_run_report,
@@ -370,4 +441,5 @@ with DAG(
         retries=0,
     )
 
-    source >> load >> quality >> clean >> features >> save >> report
+    source >> availability >> load >> quality >> clean >> features >> save
+    save >> backfill >> completion >> report

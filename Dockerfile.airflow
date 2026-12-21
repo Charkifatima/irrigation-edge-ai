@@ -1,0 +1,45 @@
+FROM irrigation-edge-ai:dev AS dependencies
+
+USER root
+
+RUN python - <<'PY'
+from importlib.metadata import distribution
+from pathlib import Path
+import shutil
+
+destination = Path("/tmp/tmg41-deps")
+
+packages = [
+    "SQLAlchemy",
+    "psycopg",
+    "psycopg-binary",
+    "kafka-python",
+    "typing-extensions",
+]
+
+for name in packages:
+    dist = distribution(name)
+
+    for entry in dist.files or []:
+        if ".." in entry.parts:
+            continue
+
+        source = Path(dist.locate_file(entry))
+        target = destination / entry
+
+        if source.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+
+    print(name, dist.version)
+PY
+
+FROM apache/airflow:2.10.5-python3.11
+
+USER airflow
+
+RUN python -m venv --without-pip /opt/airflow/tmg41-venv
+
+COPY --from=dependencies /tmp/tmg41-deps/ /opt/airflow/tmg41-venv/lib/python3.11/site-packages/
+
+RUN /opt/airflow/tmg41-venv/bin/python -c "import sqlalchemy, psycopg, kafka; print('SQLAlchemy backfill:', sqlalchemy.__version__)"

@@ -91,6 +91,10 @@ class AirflowDagIntegrationTests(unittest.TestCase):
                 self.assertEqual(len(reports), 1)
                 report = json.loads(reports[0].read_text(encoding="utf-8"))
                 self.assertEqual(report["status"], "SUCCESS")
+                self.assertTrue(report["completion"]["complete"])
+                self.assertEqual(report["completion"]["expected"], 8)
+                self.assertEqual(report["completion"]["watermark"], issue_date.isoformat())
+                self.assertEqual(report["backfill"], {"enabled": False})
                 self.assertLess(report["duration_seconds"], 3600)
                 dataset = (
                     root

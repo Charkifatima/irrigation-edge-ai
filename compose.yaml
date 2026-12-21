@@ -193,8 +193,18 @@ services:
       timeout: 5s
       retries: 5
 
+  smtp-test:
+    image: irrigation-edge-ai:dev
+    profiles: ["airflow"]
+    mem_limit: 64m
+    cpus: 0.25
+    command: ["python", "-u", "-m", "smtpd", "-n", "-c", "DebuggingServer", "0.0.0.0:1025"]
+
   airflow:
-    image: apache/airflow:2.10.5-python3.11
+    build:
+      context: .
+      dockerfile: Dockerfile.airflow
+    image: irrigation-edge-ai:airflow-tmg41
     profiles: ["airflow"]
     restart: unless-stopped
     mem_limit: 768m
@@ -215,6 +225,16 @@ services:
       - airflow_logs:/opt/airflow/logs
     environment:
       PYTHONPATH: /opt/airflow/src:/opt/airflow/dags
+      POSTGRES_DB: ${POSTGRES_DB:-irrigation_db}
+      POSTGRES_USER: ${POSTGRES_USER:-irrigation_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      TMGROUP41_SMTP_ENABLED: ${TMGROUP41_SMTP_ENABLED:-0}
+      SMTP_HOST: ${TMGROUP41_SMTP_HOST:-smtp-test}
+      SMTP_PORT: ${TMGROUP41_SMTP_PORT:-1025}
+      SMTP_FROM: ${TMGROUP41_SMTP_FROM:-pipeline@example.test}
+      SMTP_TO: ${TMGROUP41_SMTP_TO:-admin@example.test}
       AIRFLOW__CORE__EXECUTOR: SequentialExecutor
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
       AIRFLOW__CORE__PARALLELISM: "1"

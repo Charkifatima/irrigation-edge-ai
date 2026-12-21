@@ -40,6 +40,11 @@ réentraîne un modèle.
 
 ## Architecture Docker et ressources
 
+Depuis TMGROUP-41, le service Airflow est construit à partir de l'image
+officielle avec un environnement Python séparé pour le backfill PostgreSQL.
+Le DAG quotidien conserve son comportement sans écriture métier par défaut.
+Voir [intégration TMGROUP-41](TMGROUP-41-airflow-integration.md).
+
 Le profil facultatif `airflow` ajoute :
 
 - Airflow 2.10.5 avec Python 3.11, `SequentialExecutor`, un scheduler, un
@@ -138,7 +143,8 @@ print("Airflow local variables are ready; secret values were not displayed.")
 PY
 mkdir -p data/airflow/cache data/airflow/output
 docker compose --profile airflow config --quiet
-docker compose --profile airflow pull airflow
+docker compose build dev
+docker compose --profile airflow build airflow
 ```
 
 Vérifier la mémoire, puis démarrer uniquement Airflow et sa base de métadonnées :
