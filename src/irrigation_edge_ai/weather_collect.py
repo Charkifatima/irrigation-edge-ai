@@ -407,7 +407,8 @@ def _atomic_write(path: Path, content: bytes) -> None:
             temporary_path = Path(temporary_file.name)
             temporary_file.write(content)
             temporary_file.flush()
-            os.fchmod(temporary_file.fileno(), 0o644)
+            if hasattr(os, "fchmod"):
+                os.fchmod(temporary_file.fileno(), 0o644)
             os.fsync(temporary_file.fileno())
         os.replace(temporary_path, path)
     except OSError as exc:

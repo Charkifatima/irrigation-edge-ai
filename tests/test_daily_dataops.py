@@ -2,6 +2,7 @@ import csv
 from datetime import date, datetime, timedelta, timezone
 import io
 import json
+import os
 from pathlib import Path
 import stat
 import tempfile
@@ -124,7 +125,8 @@ class DailyDataOpsTests(unittest.TestCase):
             },
         )
         for path in (*self.cache_dir.rglob("*.csv"), *self.cache_dir.rglob("*.json")):
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
 
         source_rows, metadata = load_weather_source(
             online_source,
@@ -142,7 +144,8 @@ class DailyDataOpsTests(unittest.TestCase):
             metadata,
         )
         first_path = save_daily_features(feature, self.output_dir)
-        self.assertEqual(stat.S_IMODE(first_path.stat().st_mode), 0o644)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(first_path.stat().st_mode), 0o644)
         first_content = first_path.read_bytes()
 
         with patch.object(weather_collect, "urlopen") as open_url:
@@ -188,7 +191,8 @@ class DailyDataOpsTests(unittest.TestCase):
             "manual__test",
         )
 
-        self.assertEqual(stat.S_IMODE(report_path.stat().st_mode), 0o644)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(report_path.stat().st_mode), 0o644)
 
     def test_duration_uses_execution_timestamps_not_the_logical_date(self):
         logical_date = datetime(2025, 11, 12, 6, tzinfo=timezone.utc)
