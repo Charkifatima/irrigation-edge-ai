@@ -51,6 +51,27 @@ CLEAN_WEATHER_COLUMNS = (
 )
 
 
+ERA5_MIN_AGE_DAYS = 7
+
+
+def era5_historical_plan(issue_date: date, reference_date: date) -> dict[str, Any]:
+    """Reject windows too recent for the historical-only ERA5 source."""
+    age_days = (reference_date - issue_date).days
+    if age_days < ERA5_MIN_AGE_DAYS:
+        raise DataOpsError(
+            f"ERA5 historique indisponible selon la règle de fraîcheur pour J={issue_date} "
+            f"(jour de référence {reference_date}, âge {age_days} j, "
+            f"minimum {ERA5_MIN_AGE_DAYS} j). "
+            "Utiliser un issue_date historique explicite. Aucune ligne J+1 ne sera écrite."
+        )
+    return {
+        "availability_mode": "era5_historical",
+        "availability_reference_date": reference_date.isoformat(),
+        "era5_min_age_days": ERA5_MIN_AGE_DAYS,
+        "last_observation_age_days": age_days,
+    }
+
+
 def collect_weather_for_issue(
     issue_date: date,
     cache_dir: Path,
@@ -409,7 +430,8 @@ def _atomic_write(path: Path, content: bytes) -> None:
             temporary_path = Path(temporary_file.name)
             temporary_file.write(content)
             temporary_file.flush()
-            os.fchmod(temporary_file.fileno(), 0o644)
+            if hasattr(os, "fchmod"):
+                os.fchmod(temporary_file.fileno(), 0o644)
             os.fsync(temporary_file.fileno())
         os.replace(temporary_path, path)
     finally:
