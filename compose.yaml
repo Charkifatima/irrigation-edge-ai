@@ -212,6 +212,8 @@ services:
       - ./tests:/opt/airflow/tests:ro
       - ./data/airflow/cache:/opt/airflow/cache
       - ./data/airflow/output:/opt/airflow/data
+      - ./datasets:/opt/airflow/datasets:ro
+      - ./models:/opt/airflow/models
       - airflow_logs:/opt/airflow/logs
     environment:
       PYTHONPATH: /opt/airflow/src:/opt/airflow/dags
@@ -229,6 +231,9 @@ services:
       AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "False"
       AIRFLOW_WEATHER_CACHE_DIR: /opt/airflow/cache
       AIRFLOW_DATAOPS_OUTPUT_DIR: /opt/airflow/data
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+      TMGROUP43_MAX_MAE_MM_DAY: ${TMGROUP43_MAX_MAE_MM_DAY:-5.0}
+      TMGROUP43_MAX_RMSE_MM_DAY: ${TMGROUP43_MAX_RMSE_MM_DAY:-6.0}
       WEATHER_LATITUDE: ${WEATHER_LATITUDE:-30.3342}
       WEATHER_LONGITUDE: ${WEATHER_LONGITUDE:--9.4972}
     command: ["airflow", "standalone"]

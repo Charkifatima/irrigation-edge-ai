@@ -97,6 +97,16 @@ et PostgreSQL métier ne sont pas démarrés par ce profil. Les étapes de
 configuration des secrets locaux, du démarrage sélectif, des tests et des
 reprises sont décrites dans le [guide TMGROUP-40 Airflow](docs/dataops/TMGROUP-40-airflow-dag.md).
 
+## TMGROUP-43 · entraînement ML orchestré
+
+Le DAG `irrigation_ml_training` valide le dataset historique, lance
+`modeling.train` avec une seed explicite, enregistre les paramètres/métriques
+et les artefacts dans MLflow, puis applique des seuils MAE/RMSE configurables.
+Une version Registry/candidate n'est créée que si le gate passe; les seuils
+non atteints bloquent toute tentative de candidat et toute promotion reste
+toujours explicite. La procédure, les variables sans secret et la preuve
+attendue sont documentées dans [TMGROUP-43](docs/dataops/TMGROUP-43-airflow-ml-training.md).
+
 ## TMGROUP-21 · MLflow Tracking local
 
 Docker Compose v2 et Python 3.11 ou supérieur sont requis. Le serveur MLflow 3.18.0 est isolé du simulateur, limité à 1,5 Gio, 1 CPU et un worker. Il utilise son exécuteur local pour une instance unique, et ne démarre qu’avec le profil `mlops`. Son interface est publiée uniquement sur `127.0.0.1:5001` par défaut. L’URI depuis Ubuntu est `http://127.0.0.1:5001`; depuis un autre conteneur du projet, utilisez `http://mlflow:5000`.
