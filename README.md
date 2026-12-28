@@ -11,6 +11,7 @@ Le socle Python et le simulateur CPU produisent 20 mesures synthétiques JSONL. 
 - [Prétraitement temporel TMGROUP-17](docs/datasets/TMGROUP-17-preprocessing.md)
 - [Protocole d’entraînement CPU v1](docs/irrigation-reference/06_modeling_v1.md)
 - [CI Jenkins : Ruff et Pytest](docs/JENKINS_CI.md)
+- [Validation packaging et modèle TMGROUP-28](#tmgroup-28--packaging-modèle-et-smoke-ci)
 - [Démarrage et migrations Kafka/PostgreSQL](database/migrations/README)
 - [Décisions d’architecture sur Confluence](https://dataopsfsa.atlassian.net/wiki/spaces/IRRIG/pages/5570561)
 
@@ -123,6 +124,37 @@ MLFLOW_TRACKING_URI=http://127.0.0.1:5001 \
 ```
 
 Pour utiliser un autre port hôte, définir `MLFLOW_PORT` (par exemple `MLFLOW_PORT=5002 docker compose --profile mlops up -d --wait mlflow`), puis adapter `MLFLOW_TRACKING_URI`. Arrêter sans supprimer les données persistées avec `docker compose --profile mlops down` (ne pas ajouter `-v`). Les dépendances MLflow sont optionnelles et installées explicitement pour le client; les tests habituels n’ont pas besoin d’un serveur actif.
+
+## TMGROUP-28 · Packaging, modèle et smoke CI
+
+La CI Jenkins sépare les tests unitaires du smoke test réel du pipeline. Les tests
+sur fixtures ou cache figé couvrent le packaging, le chargement de l’artefact,
+le contrat d’entrée et la reproductibilité des prédictions. Le stage Jenkins
+« Model pipeline smoke » exécute ensuite l’entraînement réel sur le jeu météo
+TMGROUP-14, puis une prédiction sur une date fixe.
+
+Exécuter les validations locales :
+
+```bash
+.venv/bin/python -m pip install --no-build-isolation -e ".[ml]"
+.venv/bin/python -m pytest -q tests/test_packaging.py tests/test_modeling.py tests/test_temporal_preprocessing.py
+python -m irrigation_edge_ai.modeling train \
+  --input datasets/tmg14/weather_2021_2025.csv \
+  --output-dir models/tmg28-smoke \
+  --preprocessing-dir data/processed/tmg28-smoke \
+  --seed 42
+python -m irrigation_edge_ai.modeling predict \
+  --input datasets/tmg14/weather_2021_2025.csv \
+  --model models/tmg28-smoke/selected_model.joblib \
+  --date 2025-06-05 --area-m2 10000
+```
+
+La recette Jenkins conserve `reports/pytest.xml`,
+`reports/tmg28-prediction.json` et `reports/tmg28-smoke-proof.json` comme
+artefacts fingerprintés. Le fichier de preuve contient l’horodatage UTC,
+le commit Git, le SHA-256 du dataset utilisé et la prédiction produite. Une
+preuve locale datée doit être conservée avec la revue de PR ; Jenkins doit
+exécuter la recette séparément des tests figés.
 
 ## Organisation
 
