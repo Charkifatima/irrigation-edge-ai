@@ -187,3 +187,9 @@ La [recette TMGROUP-26 de démonstration de bout en bout](docs/demo/TMGROUP-26.m
 rassemble les preuves de validation, les limites observées et le script
 reproductible. La chaîne Kafka/PostgreSQL reste conditionnée à la configuration
 locale du secret PostgreSQL existant.
+
+### TMGROUP-23 — Versionner et réentraîner le modèle
+
+Le [guide de réentraînement et de retour arrière](docs/mlops/TMGROUP-23-reentrainement.md)
+décrit la traçabilité du jeu de données, la validation d’une version et la
+vérification de la version réellement chargée par l’API Edge.
