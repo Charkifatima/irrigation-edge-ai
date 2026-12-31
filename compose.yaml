@@ -207,9 +207,9 @@ services:
     image: irrigation-edge-ai:airflow-tmg41
     profiles: ["airflow"]
     restart: unless-stopped
-    mem_limit: 768m
+    mem_limit: ${AIRFLOW_MEM_LIMIT:-768m}
     cpus: 1.0
-    pids_limit: 128
+    pids_limit: ${AIRFLOW_PIDS_LIMIT:-128}
     user: "${AIRFLOW_UID:-50000}:0"
     depends_on:
       airflow-postgres:
@@ -227,6 +227,9 @@ services:
       - airflow_logs:/opt/airflow/logs
     environment:
       PYTHONPATH: /opt/airflow/src:/opt/airflow/dags
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
       POSTGRES_DB: ${POSTGRES_DB:-irrigation_db}
       POSTGRES_USER: ${POSTGRES_USER:-irrigation_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
