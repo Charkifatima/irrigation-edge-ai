@@ -125,6 +125,19 @@ MLFLOW_TRACKING_URI=http://127.0.0.1:5001 \
 
 Pour utiliser un autre port hôte, définir `MLFLOW_PORT` (par exemple `MLFLOW_PORT=5002 docker compose --profile mlops up -d --wait mlflow`), puis adapter `MLFLOW_TRACKING_URI`. Arrêter sans supprimer les données persistées avec `docker compose --profile mlops down` (ne pas ajouter `-v`). Les dépendances MLflow sont optionnelles et installées explicitement pour le client; les tests habituels n’ont pas besoin d’un serveur actif.
 
+## Organisation
+
+| Chemin | Rôle |
+|---|---|
+| `src/irrigation_edge_ai/` | Package Python du projet |
+| `tests/` | Tests automatisés |
+| `data/` | Règles de gestion et dossiers de données locales |
+| `docs/CONTRIBUTING.md` | Conventions de branches, commits et revues |
+| `docs/JENKINS_CI.md` | Configuration de la CI Jenkins et intégration GitHub |
+| `.github/pull_request_template.md` | Modèle commun de Pull Request |
+| `pyproject.toml` | Métadonnées et installation du package |
+| `.gitignore` | Exclusion des environnements, secrets et données générées |
+
 ## TMGROUP-28 · Packaging, modèle et smoke CI
 
 La CI Jenkins sépare les tests unitaires du smoke test réel du pipeline. Les tests
@@ -136,7 +149,8 @@ TMGROUP-14, puis une prédiction sur une date fixe.
 Exécuter les validations locales :
 
 ```bash
-.venv/bin/python -m pip install --no-build-isolation -e ".[ml]"
+.venv/bin/python -m pip install "build==1.3.0"
+.venv/bin/python -m pip install --no-build-isolation -e ".[registry,edge,dashboard]"
 .venv/bin/python -m pytest -q tests/test_packaging.py tests/test_modeling.py tests/test_temporal_preprocessing.py
 python -m irrigation_edge_ai.modeling train \
   --input datasets/tmg14/weather_2021_2025.csv \
@@ -154,20 +168,10 @@ La recette Jenkins conserve `reports/pytest.xml`,
 artefacts fingerprintés. Le fichier de preuve contient l’horodatage UTC,
 le commit Git, le SHA-256 du dataset utilisé et la prédiction produite. Une
 preuve locale datée doit être conservée avec la revue de PR ; Jenkins doit
-exécuter la recette séparément des tests figés.
-
-## Organisation
-
-| Chemin | Rôle |
-|---|---|
-| `src/irrigation_edge_ai/` | Package Python du projet |
-| `tests/` | Tests automatisés |
-| `data/` | Règles de gestion et dossiers de données locales |
-| `docs/CONTRIBUTING.md` | Conventions de branches, commits et revues |
-| `docs/JENKINS_CI.md` | Configuration de la CI Jenkins et intégration GitHub |
-| `.github/pull_request_template.md` | Modèle commun de Pull Request |
-| `pyproject.toml` | Métadonnées et installation du package |
-| `.gitignore` | Exclusion des environnements, secrets et données générées |
+exécuter la recette séparément des tests figés. Les JSON historiques inclus dans
+cette contribution proviennent d'un checkout signalé comme modifié (`git_dirty`)
+et d'une empreinte de dataset différente du snapshot Linux validé ; ils ne
+remplacent pas une preuve générée sur le commit final de `main`.
 
 ## Contribution
 
