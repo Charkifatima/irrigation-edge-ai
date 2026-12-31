@@ -6,6 +6,7 @@ from email.message import Message
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import stat
 import tempfile
@@ -110,7 +111,8 @@ class WeatherCollectTest(unittest.TestCase):
         self.assertEqual((result.period_start, result.period_end), ("2024-06-01", "2024-06-02"))
         self.assertEqual(result.raw_json_path.read_bytes(), raw)
         for path in (result.raw_json_path, result.csv_path, result.metadata_path):
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
         with result.csv_path.open(encoding="utf-8", newline="") as file:
             rows = list(csv.DictReader(file))
         self.assertEqual(len(rows), 2)

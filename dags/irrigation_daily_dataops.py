@@ -24,6 +24,7 @@ from irrigation_edge_ai.daily_dataops import (
     calculate_duration_seconds,
     clean_weather_rows,
     collect_weather_for_issue,
+    era5_historical_plan,
     load_weather_source,
     save_daily_features,
     validate_weather_rows,
@@ -93,6 +94,13 @@ def _output_directory() -> Path:
 def verify_weather_source(**context: Any) -> dict[str, Any]:
     issue_date = _issue_date(context)
     execution_started_at = datetime.now(timezone.utc)
+    conf = context["dag_run"].conf or {}
+    if conf.get("issue_date") is None:
+        # Keep the original scheduled cutoff even if the task runs or retries later.
+        reference_date = context["data_interval_end"].in_timezone(LOCAL_TIMEZONE).date()
+    else:
+        reference_date = execution_started_at.astimezone(LOCAL_TIMEZONE).date()
+    plan = era5_historical_plan(issue_date, reference_date)
     source = collect_weather_for_issue(
         issue_date,
         _cache_directory(),
@@ -100,6 +108,7 @@ def verify_weather_source(**context: Any) -> dict[str, Any]:
         longitude=_coordinate("WEATHER_LONGITUDE", DEFAULT_STUDY_AREA_LONGITUDE),
         offline=_offline_mode(context),
     )
+    source.update(plan)
     source["pipeline_started_at_utc"] = execution_started_at.isoformat()
     return source
 
