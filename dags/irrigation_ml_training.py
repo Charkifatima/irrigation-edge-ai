@@ -1,31 +1,17 @@
 """TMGROUP-43: validated dataset to reproducible ML training DAG."""
 
 from datetime import timedelta
+import json
 import os
 from pathlib import Path
+import subprocess
 
 import pendulum
 from airflow import DAG
 from airflow.exceptions import AirflowException
 from airflow.operators.python import PythonOperator
 
-from irrigation_edge_ai.tmg43_orchestration import (
-    DEFAULT_MAX_MAE_MM_DAY,
-    DEFAULT_MAX_RMSE_MM_DAY,
-    TrainingGateError,
-    run_training,
-    write_report,
-)
-
-
 DAG_ID = "irrigation_ml_training"
-
-
-def _float_env(name: str, default: float) -> float:
-    try:
-        return float(os.getenv(name, str(default)))
-    except ValueError as exc:
-        raise TrainingGateError(f"{name} doit être numérique.") from exc
 
 
 def train_model(**context):
@@ -35,29 +21,30 @@ def train_model(**context):
     output_dir = Path(conf.get("output_dir", "/opt/airflow/models/tmg43"))
     preprocessing_dir = Path(conf.get("preprocessing_dir", "/opt/airflow/data/tmg43/preprocessing"))
     seed = int(conf.get("seed", 42))
-    tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
-    report = run_training(
-        dataset,
-        output_dir,
-        preprocessing_dir,
-        seed=seed,
-        tracking_uri=tracking_uri,
-        max_mae_mm_day=_float_env(
-            "TMGROUP43_MAX_MAE_MM_DAY", DEFAULT_MAX_MAE_MM_DAY
-        ),
-        max_rmse_mm_day=_float_env(
-            "TMGROUP43_MAX_RMSE_MM_DAY", DEFAULT_MAX_RMSE_MM_DAY
-        ),
+    report_path = Path(conf.get("report", "/opt/airflow/data/tmg43/report.json"))
+    python = os.getenv("TMGROUP43_PYTHON", "/opt/airflow/tmg43-venv/bin/python")
+    subprocess.run(
+        [
+            python, "-m", "irrigation_edge_ai.tmg43_orchestration",
+            "--dataset", str(dataset),
+            "--output-dir", str(output_dir),
+            "--preprocessing-dir", str(preprocessing_dir),
+            "--seed", str(seed),
+            "--report", str(report_path),
+        ],
+        check=True,
+        timeout=25 * 60,
+        env={**os.environ, "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
+             "MKL_NUM_THREADS": "1"},
     )
-    report_path = write_report(
-        Path(conf.get("report", "/opt/airflow/data/tmg43/report.json")),
-        report,
-    )
+    report = json.loads(report_path.read_text(encoding="utf-8"))
     context["ti"].xcom_push(key="training_report", value=str(report_path))
     if report["quality_gate"]["passed"] is False:
         raise AirflowException(
             f"Promotion bloquée par les seuils de qualité: {report_path}"
         )
+    if report.get("promotion") == "candidate_not_set":
+        raise AirflowException(f"Run MLflow indisponible; candidate non créé: {report_path}")
     return report
 
 
