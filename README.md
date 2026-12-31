@@ -12,6 +12,7 @@ Le socle Python et le simulateur CPU produisent 20 mesures synthétiques JSONL. 
 - [Protocole d’entraînement CPU v1](docs/irrigation-reference/06_modeling_v1.md)
 - [Sélection du modèle et analyse finale TMGROUP-20](docs/irrigation-reference/07_model_selection_and_errors.md)
 - [CI Jenkins : Ruff et Pytest](docs/JENKINS_CI.md)
+- [Validation packaging et modèle TMGROUP-28](#tmgroup-28--packaging-modèle-et-smoke-ci)
 - [Démarrage et migrations Kafka/PostgreSQL](database/migrations/README)
 - [Décisions d’architecture sur Confluence](https://dataopsfsa.atlassian.net/wiki/spaces/IRRIG/pages/5570561)
 
@@ -188,6 +189,41 @@ commandes, la provenance de la référence et l'interprétation des alertes.
 | `.github/pull_request_template.md` | Modèle commun de Pull Request |
 | `pyproject.toml` | Métadonnées et installation du package |
 | `.gitignore` | Exclusion des environnements, secrets et données générées |
+
+## TMGROUP-28 · Packaging, modèle et smoke CI
+
+La CI Jenkins sépare les tests unitaires du smoke test réel du pipeline. Les tests
+sur fixtures ou cache figé couvrent le packaging, le chargement de l’artefact,
+le contrat d’entrée et la reproductibilité des prédictions. Le stage Jenkins
+« Model pipeline smoke » exécute ensuite l’entraînement réel sur le jeu météo
+TMGROUP-14, puis une prédiction sur une date fixe.
+
+Exécuter les validations locales :
+
+```bash
+.venv/bin/python -m pip install "build==1.3.0"
+.venv/bin/python -m pip install --no-build-isolation -e ".[registry,edge,dashboard]"
+.venv/bin/python -m pytest -q tests/test_packaging.py tests/test_modeling.py tests/test_temporal_preprocessing.py
+python -m irrigation_edge_ai.modeling train \
+  --input datasets/tmg14/weather_2021_2025.csv \
+  --output-dir models/tmg28-smoke \
+  --preprocessing-dir data/processed/tmg28-smoke \
+  --seed 42
+python -m irrigation_edge_ai.modeling predict \
+  --input datasets/tmg14/weather_2021_2025.csv \
+  --model models/tmg28-smoke/selected_model.joblib \
+  --date 2025-06-05 --area-m2 10000
+```
+
+La recette Jenkins conserve `reports/pytest.xml`,
+`reports/tmg28-prediction.json` et `reports/tmg28-smoke-proof.json` comme
+artefacts fingerprintés. Le fichier de preuve contient l’horodatage UTC,
+le commit Git, le SHA-256 du dataset utilisé et la prédiction produite. Une
+preuve locale datée doit être conservée avec la revue de PR ; Jenkins doit
+exécuter la recette séparément des tests figés. Les JSON historiques inclus dans
+cette contribution proviennent d'un checkout signalé comme modifié (`git_dirty`)
+et d'une empreinte de dataset différente du snapshot Linux validé ; ils ne
+remplacent pas une preuve générée sur le commit final de `main`.
 
 ## Contribution
 

@@ -24,10 +24,12 @@ Le [`Jenkinsfile`](../Jenkinsfile) est une Declarative Pipeline. Elle cible le l
 2. **Setup Python** — sélectionne Python 3.11 ou `python3` (qui doit être 3.11+), crée `.venv`, installe les versions CI figées (`pip` 25.3, `setuptools` 80.9.0, Ruff 0.14.4 et Pytest 8.4.2), puis installe le projet avec les extras `registry`, `edge` et `dashboard` (`.[registry,edge,dashboard]`). MLflow est requis par le test unitaire qui vérifie l’appel d’enregistrement du modèle; aucun serveur MLflow n’est démarré par la CI.
 3. **Lint** — exécute `ruff check src tests dashboard`. Toute erreur Ruff fait échouer le build.
 4. **Tests** — `python -m pytest` collecte également les tests `unittest` et écrit `reports/pytest.xml` au format JUnit.
-5. **Publication** — le plugin JUnit affiche les résultats dans Jenkins. Si les tests échouent, le bloc `post` publie tout de même le XML généré. L’absence de rapport après des tests réussis est une erreur.
-6. **Nettoyage** — le bloc `post { always { ... } }` publie d’abord le rapport, puis supprime l’espace de travail éphémère de ce build. Cela ne supprime ni le dépôt Git distant, ni un volume, ni les données d’un autre service.
+5. **Smoke TMGROUP-28** — une étape séparée entraîne le pipeline réel sur `datasets/tmg14/weather_2021_2025.csv`, construit l’artefact de modèle, exécute une prédiction fixe au 2025-06-05 et écrit les preuves datées sous `reports/`.
+6. **Publication** — le plugin JUnit affiche les résultats dans Jenkins. Si les tests échouent, le bloc `post` publie tout de même le XML généré. L’absence de rapport après des tests réussis est une erreur.
+7. **Archivage** — Jenkins archive le rapport JUnit, la prédiction JSON et la preuve UTC/SHA-256 avec empreinte. Les tests packaging/modèle sur fixtures restent séparés du smoke réel.
+8. **Nettoyage** — le bloc `post { always { ... } }` publie d’abord les rapports disponibles, puis supprime l’espace de travail éphémère de ce build. Cela ne supprime ni le dépôt Git distant, ni un volume, ni les données d’un autre service.
 
-Le pipeline utilise un délai maximal de 15 minutes. Un échec de checkout, d’environnement, de Ruff, de tests ou de publication entraîne un build `FAILURE`; les builds terminés correctement affichent `SUCCESS`.
+Le pipeline utilise un délai maximal de 30 minutes pour laisser place au packaging, aux tests ML et au smoke réel. Un échec de checkout, d’environnement, de Ruff, de tests, de smoke ou de publication entraîne un build `FAILURE`; les builds terminés correctement affichent `SUCCESS`.
 
 ## Prérequis
 
