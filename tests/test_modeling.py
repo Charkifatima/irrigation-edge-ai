@@ -84,7 +84,7 @@ class ModelingTests(unittest.TestCase):
                     "feature_names": FEATURE_COLUMNS,
                     "schema_version": FEATURE_SCHEMA_VERSION,
                     "target": TARGET,
-                    "target_status": "estimated",
+                    "target_status": "agronomic proxy; not measured field irrigation",
                 },
                 model_path,
             )
@@ -127,7 +127,7 @@ class ModelingTests(unittest.TestCase):
                     "feature_names": ("wrong",),
                     "schema_version": FEATURE_SCHEMA_VERSION,
                     "target": TARGET,
-                    "target_status": "estimated",
+                    "target_status": "agronomic proxy; not measured field irrigation",
                 },
                 model_path,
             )
