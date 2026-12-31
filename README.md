@@ -157,6 +157,14 @@ Le modèle local `models/irrigation_proxy/selected_model.joblib` et ses métriqu
 ne sont pas versionnés. En leur absence, l'interface démarre, mais désactive
 explicitement la prédiction jusqu'à l'entraînement du modèle.
 
+## TMGROUP-51 · Monitoring de la dérive météo
+
+La section Model Monitoring compare les features météo du jeu d'entraînement
+enregistré à une fenêtre configurable d'observations PostgreSQL ou d'historique
+rejoué. Le calcul PSI fonctionne également hors ligne et peut être exporté en
+JSON. Voir le [guide TMGROUP-51](docs/dataops/TMGROUP-51-data-drift.md) pour les
+commandes, la provenance de la référence et l'interprétation des alertes.
+
 ## Organisation
 
 | Chemin | Rôle |

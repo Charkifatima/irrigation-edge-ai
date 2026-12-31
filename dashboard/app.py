@@ -38,6 +38,8 @@ from dashboard.services.monitoring import (
     mlflow_health,
     predict_with_edge_api,
 )
+from irrigation_edge_ai.data_drift import DriftConfig
+from irrigation_edge_ai.drift_monitoring import build_drift_report
 from irrigation_edge_ai.modeling import ModelingError
 
 
@@ -515,28 +517,210 @@ def _dataops_monitoring(data: DashboardData, report_path: str) -> None:
         )
 
 
+def _weather_drift(
+    dataset_path: Path,
+    metadata: dict[str, object] | None,
+    active_version: str | None,
+) -> None:
+    st.subheader("Suivi de dérive des données météo (PSI)")
+    sources = {
+        "historical": "CSV historique rejoué (hors entraînement)",
+        "postgres": "PostgreSQL (observations météo)",
+    }
+    source_column, window_column, end_column = st.columns(3)
+    source = source_column.selectbox(
+        "Source de comparaison",
+        tuple(sources),
+        format_func=sources.__getitem__,
+        key="drift_source",
+    )
+    window_days = window_column.number_input(
+        "Fenêtre de comparaison (jours)",
+        min_value=1,
+        max_value=3650,
+        value=30,
+        step=1,
+        key="drift_window_days",
+    )
+    end_date = end_column.date_input(
+        "Fin de fenêtre (facultative)",
+        value=None,
+        key="drift_end_date",
+        help=(
+            "Laisser vide pour utiliser la dernière date complète du CSV, "
+            "ou la veille pour PostgreSQL."
+        ),
+    )
+    report = build_drift_report(
+        dataset_path,
+        metadata,
+        source=source,
+        config=DriftConfig(window_days=int(window_days)),
+        end_date=end_date,
+    )
+    config = report.config
+    st.caption(
+        f"Seuils PSI heuristiques : STABLE < {config.warning_threshold:.2f} · "
+        f"WARNING entre {config.warning_threshold:.2f} inclus et "
+        f"{config.drift_threshold:.2f} exclu · "
+        f"DRIFT ≥ {config.drift_threshold:.2f}. "
+        f"Minimum : {config.min_observations} valeurs valides par période et variable."
+    )
+    if report.status == "UNAVAILABLE":
+        reason = report.reason or "référence ou données insuffisantes"
+        st.info(f"Suivi de dérive : Non disponible ({reason})")
+    elif report.status == "DRIFT":
+        st.error("Suivi de dérive : DRIFT — dérive détectée.")
+    elif report.status == "WARNING":
+        st.warning("Suivi de dérive : WARNING — évolution des distributions à surveiller.")
+    elif report.status == "STABLE":
+        st.success("Suivi de dérive : STABLE")
+    if report.reason and report.status != "UNAVAILABLE":
+        st.caption(report.reason)
+
+    if report.model_version:
+        st.write(
+            f"Modèle de référence (entraînement enregistré) : **{report.model_name}** · "
+            f"version **{report.model_version}** · provenance {report.model_source}."
+        )
+        if report.model_run_id:
+            st.caption(f"Run d'entraînement MLflow : {report.model_run_id}")
+        if active_version and active_version != report.model_version:
+            st.warning(
+                f"Le suivi de dérive du modèle actif ({active_version}) est non disponible. "
+                f"Les résultats ci-dessous concernent l'entraînement enregistré "
+                f"({report.model_version})."
+            )
+        elif not active_version:
+            st.caption(
+                "Version du modèle actif non vérifiée. "
+                "Les résultats concernent la référence d'entraînement enregistrée."
+            )
+    if report.dataset_sha256:
+        st.caption(f"Empreinte SHA-256 du dataset de référence : `{report.dataset_sha256}`")
+    if report.reference_start and report.reference_end:
+        st.write(
+            f"Référence (dates des exemples d'entraînement) : "
+            f"**{report.reference_start} → {report.reference_end}** · "
+            f"{report.reference_count} observations."
+        )
+    if report.training_start and report.training_end:
+        st.caption(f"Bornes du split train : {report.training_start} → {report.training_end}")
+    if report.reference_source:
+        st.caption(f"Source de référence : {report.reference_source}")
+    if report.comparison_window_start and report.comparison_window_end:
+        st.write(
+            f"Fenêtre de comparaison : "
+            f"**{report.comparison_window_start} → {report.comparison_window_end}** · "
+            f"{report.comparison_count} observations sur "
+            f"{report.comparison_expected_count} jours, "
+            f"{report.comparison_missing_days} jour(s) sans observation."
+        )
+    if report.comparison_start and report.comparison_end:
+        st.caption(
+            f"Dates observées : {report.comparison_start} → {report.comparison_end}."
+        )
+    st.write(f"Source de comparaison : {report.comparison_source or sources[source]}")
+
+    if report.features:
+        st.dataframe(
+            [
+                {
+                    "Variable": result.feature,
+                    "Unité": result.unit,
+                    "PSI": result.score,
+                    "Statut": result.status,
+                    "Référence (valides)": result.reference_count,
+                    "Comparaison (valides)": result.comparison_count,
+                    "Référence (manquantes)": result.reference_missing,
+                    "Comparaison (manquantes)": result.comparison_missing,
+                    "Motif": result.reason,
+                }
+                for result in report.features
+            ],
+            column_config={"PSI": st.column_config.NumberColumn(format="%.4f")},
+            width="stretch",
+            hide_index=True,
+        )
+        unavailable = [
+            result.feature for result in report.features if result.status == "UNAVAILABLE"
+        ]
+        if unavailable:
+            st.caption(f"Variables non disponibles : {', '.join(unavailable)}.")
+        distributions = {
+            result.feature: result for result in report.features if result.distribution
+        }
+        if distributions:
+            feature = st.selectbox(
+                "Distribution à comparer", tuple(distributions), key="drift_distribution"
+            )
+            result = distributions[feature]
+            figure = px.bar(
+                pd.DataFrame(
+                    {
+                        "Intervalle": entry.label,
+                        "Référence (%)": 100 * entry.reference_fraction,
+                        "Comparaison (%)": 100 * entry.comparison_fraction,
+                    }
+                    for entry in result.distribution
+                ),
+                x=["Référence (%)", "Comparaison (%)"],
+                y="Intervalle",
+                orientation="h",
+                barmode="group",
+                labels={"value": "Fréquence (%)", "variable": "Période"},
+            )
+            figure.update_yaxes(autorange="reversed")
+            st.plotly_chart(figure, width="stretch")
+            st.caption("Fréquences observées dans les intervalles calculés sur la référence.")
+
+    st.caption(
+        "Les distributions concernent les variables météo J+1 construites avant "
+        "l'imputation et la standardisation. La saisonnalité météorologique peut "
+        "expliquer un décalage de distribution sur une courte fenêtre. "
+        "La dérive des données météo seule ne suffit pas à démontrer une "
+        "dégradation des performances du modèle. L'évaluation des performances "
+        "exige des valeurs cibles réelles."
+    )
+
+
 def _model_monitoring(
     edge_url: str,
     edge_available: bool,
     edge_message: str,
     edge_health: dict[str, object] | None,
+    *,
+    dataset_path: Path,
 ) -> None:
     st.header("Model Monitoring")
     tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
+    available, message = mlflow_health(tracking_uri)
     info = load_model_info(Path(os.getenv("MODEL_METADATA_PATH", DEFAULT_METRICS_PATH)))
     if info.metadata is None:
         st.info(f"Métadonnées modèle : Non disponible ({info.error})")
     else:
         metadata = info.metadata
         model_name = metadata.get("selected_model")
-        validation = metadata.get("validation_metrics", {}).get(model_name, {})
+        model_name = model_name if isinstance(model_name, str) else None
+        validation_metrics = metadata.get("validation_metrics")
+        validation = (
+            validation_metrics.get(model_name, {})
+            if isinstance(validation_metrics, dict)
+            else {}
+        )
         training_data = metadata.get("input", {})
         mlflow = metadata.get("mlflow", {})
+        training_data = training_data if isinstance(training_data, dict) else {}
+        mlflow = mlflow if isinstance(mlflow, dict) else {}
         st.write(f"Nom du modèle : **{model_name or 'Non disponible'}**")
         mlflow_runs = mlflow.get("runs", {})
         model_run = mlflow_runs.get(model_name, {}) if isinstance(mlflow_runs, dict) else {}
         run_id = model_run.get("run_id") if isinstance(model_run, dict) else None
-        mlflow_run, mlflow_error = load_mlflow_run(tracking_uri, run_id)
+        run_id = run_id if isinstance(run_id, str) else None
+        if available:
+            mlflow_run, mlflow_error = load_mlflow_run(tracking_uri, run_id)
+        else:
+            mlflow_run, mlflow_error = None, message
         measured_metrics = (
             mlflow_run.get("metrics", {})
             if mlflow_run is not None
@@ -573,7 +757,7 @@ def _model_monitoring(
                     f"de validation enregistrées avec l'entraînement. {mlflow_error}"
                 )
         st.write(
-            "Données d'entraînement : "
+            "Dataset historique enregistré : "
             f"{training_data.get('rows', 'Non disponible')} lignes, "
             f"{training_data.get('date_start', 'Non disponible')} → "
             f"{training_data.get('date_end', 'Non disponible')}"
@@ -585,7 +769,9 @@ def _model_monitoring(
             "le proxy agronomique uniquement, pas contre une irrigation mesurée."
         )
 
+    active_version = None
     if edge_available:
+        active_version = (edge_health or {}).get("model_version")
         st.write(
             f"Backend actif : **API Edge** · version de `/health` : "
             f"**{(edge_health or {}).get('model_version', 'Non disponible')}**"
@@ -600,6 +786,7 @@ def _model_monitoring(
             Path(os.getenv("MODEL_PATH", DEFAULT_MODEL_PATH))
         )
         if local_metadata is not None:
+            active_version = local_metadata.get("model_version")
             st.write(
                 f"Backend actif : **modèle local** · version : "
                 f"**{local_metadata.get('model_version') or 'Non disponible'}** · "
@@ -617,17 +804,16 @@ def _model_monitoring(
                 f"modèle local : **Non disponible** ({local_error or 'absent'})."
             )
 
-    available, message = mlflow_health(tracking_uri)
     st.write(f"Serveur MLflow : **{'Disponible' if available else 'Non disponible'}**")
     if not available:
         st.caption(message)
     st.write(f"API Edge : **{'Disponible' if edge_available else 'Non disponible'}**")
     if not edge_available:
         st.caption(edge_message)
-    st.write("Suivi de dérive : **Non disponible**")
-    st.caption(
-        "Aucune distribution de référence exploitable n'est enregistrée. "
-        "Aucun seuil ou score de dérive n'est inventé."
+    _weather_drift(
+        dataset_path,
+        info.metadata,
+        active_version if isinstance(active_version, str) else None,
     )
     st.write(
         "Limites : cible proxy non mesurée, point météo unique et absence "
@@ -720,6 +906,23 @@ def main() -> None:
     )
     dataset_path = os.getenv("HISTORICAL_DATA_PATH", str(DEFAULT_DATASET_PATH))
     report_path = os.getenv("DATAOPS_REPORTS_PATH", str(DEFAULT_REPORTS_PATH))
+    edge_url = os.getenv("EDGE_API_URL", DEFAULT_EDGE_API_URL).strip().rstrip("/")
+    if edge_url:
+        edge_available, edge_message, edge_health = get_edge_health(edge_url)
+    else:
+        edge_available = False
+        edge_message = "désactivée par EDGE_API_URL vide"
+        edge_health = None
+    if page == "Model Monitoring":
+        _model_monitoring(
+            edge_url,
+            edge_available,
+            edge_message,
+            edge_health,
+            dataset_path=Path(dataset_path),
+        )
+        return
+
     data = get_dashboard_data(dataset_path)
     weather_observations = data.weather_observations
     sensor_measurements = data.sensor_measurements
@@ -737,13 +940,6 @@ def main() -> None:
         | set(sensor_measurements["parcel"].dropna().unique())
     )
     selected_parcel = st.sidebar.selectbox("Parcelle / point météo", parcels)
-    edge_url = os.getenv("EDGE_API_URL", DEFAULT_EDGE_API_URL).strip().rstrip("/")
-    if edge_url:
-        edge_available, edge_message, edge_health = get_edge_health(edge_url)
-    else:
-        edge_available = False
-        edge_message = "désactivée par EDGE_API_URL vide"
-        edge_health = None
     if page == "Vue générale":
         _overview(
             data,
@@ -768,13 +964,6 @@ def main() -> None:
         )
     elif page == "DataOps Monitoring":
         _dataops_monitoring(data, report_path)
-    elif page == "Model Monitoring":
-        _model_monitoring(
-            edge_url,
-            edge_available,
-            edge_message,
-            edge_health,
-        )
     else:
         _quality(data, selected_parcel)
 

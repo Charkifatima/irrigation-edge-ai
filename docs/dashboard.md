@@ -162,8 +162,11 @@ sa date et ses métriques. Hors ligne, il affiche les métriques de validation
 enregistrées dans `run_metrics.json` comme telles, sans les attribuer à une
 lecture live de MLflow. Une version locale est dérivée des métadonnées de
 l'artefact effectivement chargé; une version Edge vient de l'API.
-Les distributions de référence nécessaires à une dérive statistique ne sont
-pas présentes : le dashboard ne calcule aucun score ni seuil de dérive.
+Le monitoring TMGROUP-51 reconstruit les distributions des features météo
+à partir du split d'entraînement enregistré et calcule le PSI sur une fenêtre
+de comparaison configurable. La source, les dates, les effectifs et les scores
+figurent dans Model Monitoring. Voir le [guide TMGROUP-51](dataops/TMGROUP-51-data-drift.md)
+pour les critères de compatibilité, les commandes et les limites statistiques.
 
 ## DataOps et qualité
 
