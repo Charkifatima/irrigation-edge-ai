@@ -52,9 +52,8 @@ Sur une machine avec suffisamment de RAM disponible, les plafonds peuvent
 être ajustés sans modifier le fichier Compose :
 
 ```bash
-AIRFLOW_MEM_LIMIT=1536m AIRFLOW_PIDS_LIMIT=256 \\
-  docker compose --profile airflow up -d --build airflow
-````
+AIRFLOW_MEM_LIMIT=1536m AIRFLOW_PIDS_LIMIT=256 docker compose --profile airflow up -d --build airflow
+```
 
 Ces paramètres sont des valeurs de diagnostic, pas une preuve que le manque
 de mémoire est la cause d'un redémarrage. Exécuter les validations ML et CI
