@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 from datetime import date
+import hashlib
+import json
 import os
+import socket
+import sys
 from pathlib import Path
 import tempfile
 import unittest
 import uuid
+from unittest.mock import patch
 
 from irrigation_edge_ai import model_registry
 from irrigation_edge_ai.experiment_tracking import DEFAULT_TRACKING_URI
@@ -21,9 +26,14 @@ from irrigation_edge_ai.modeling import DEFAULT_INPUT, train
 class ModelRegistryIntegrationTests(unittest.TestCase):
     def test_two_real_versions_candidate_inference_and_demo_rollback(self) -> None:
         import mlflow
+        from fastapi.testclient import TestClient
         from mlflow.artifacts import download_artifacts
         from mlflow.tracking import MlflowClient
 
+        from irrigation_edge_ai import edge_model
+        from irrigation_edge_ai.edge_api import create_app
+
+        dataset_sha256 = hashlib.sha256(DEFAULT_INPUT.read_bytes()).hexdigest()
         tracking_uri = os.environ.get("MLFLOW_TRACKING_URI", DEFAULT_TRACKING_URI)
         mlflow.set_tracking_uri(tracking_uri)
         client = MlflowClient(tracking_uri=tracking_uri)
@@ -86,6 +96,7 @@ class ModelRegistryIntegrationTests(unittest.TestCase):
                 self.assertEqual(version.tags["seed"], str(seed))
                 self.assertEqual(version.tags["source_training_run_id"], run_id)
                 self.assertEqual(version.tags["integrity"], "verified")
+                self.assertEqual(version.tags["dataset_sha256"], dataset_sha256)
                 artifact_dir = download_artifacts(
                     artifact_uri=registration["source"],
                     dst_path=str(
@@ -114,6 +125,23 @@ class ModelRegistryIntegrationTests(unittest.TestCase):
             )
             # Direct alias assignment is confined to this randomly named,
             # explicitly non-production model to exercise rollback mechanics.
+            self.assertTrue(registered_model_name.endswith("-experimental"))
+            candidate = client.get_model_version_by_alias(
+                registered_model_name, "candidate"
+            )
+            self.assertEqual(candidate.status, "READY")
+            self.assertEqual(candidate.tags["integrity"], "verified")
+            with self.assertRaisesRegex(model_registry.RegistryError, "approbation"):
+                model_registry.promote_to_champion(
+                    candidate_version,
+                    approved_by="integration-test",
+                    promoted_by="integration-test",
+                    decision_reference="TMGROUP-20: simulation expérimentale",
+                    expected_champion_version=None,
+                    registered_model_name=registered_model_name,
+                    client=client,
+                    tracking_uri=tracking_uri,
+                )
             client.set_registered_model_alias(
                 registered_model_name,
                 "champion",
@@ -132,6 +160,38 @@ class ModelRegistryIntegrationTests(unittest.TestCase):
                 before["prediction_mm_day"] * 10_000,
             )
 
+            def verify_edge(expected, phase):
+                probes = root / f"probes-{phase}.json"
+                probes.write_text(json.dumps([expected["features"]]), encoding="utf-8")
+                artifact = root / f"edge-{phase}.joblib"
+                with (
+                    patch.dict(os.environ, {"MLFLOW_TRACKING_URI": tracking_uri}),
+                    patch.object(sys, "argv", [
+                        "edge_model", "--registry-model", registered_model_name,
+                        "--probes", str(probes), "--output", str(artifact),
+                    ]),
+                ):
+                    edge_model.main()
+                with patch.object(socket.socket, "connect", side_effect=AssertionError("network")):
+                    app = create_app(artifact)
+                with (
+                    TestClient(app) as edge,
+                    patch.object(socket.socket, "connect", side_effect=AssertionError("network")),
+                ):
+                    health = edge.get("/health")
+                    self.assertEqual(health.status_code, 200)
+                    self.assertEqual(health.json()["model_version"], expected["version"])
+                    response = edge.post("/predict", json=expected["features"])
+                    self.assertEqual(response.status_code, 200)
+                    prediction = response.json()
+                self.assertEqual(prediction["model_version"], expected["version"])
+                self.assertEqual(prediction["source_training_run_id"], expected["source_training_run_id"])
+                self.assertAlmostEqual(
+                    prediction["prediction_mm_day"], expected["prediction_mm_day"], places=10
+                )
+                print(f"edge_{phase}={prediction!r}")
+
+            verify_edge(before, "before_rollback")
             rollback = model_registry.rollback_champion(
                 registrations[0]["version"],
                 actor="integration-test",
@@ -170,6 +230,7 @@ class ModelRegistryIntegrationTests(unittest.TestCase):
                 after["prediction_l_day"],
                 after["prediction_mm_day"] * 10_000,
             )
+            verify_edge(after, "after_rollback")
             print(
                 "registry_demo="
                 f"{registered_model_name} "
