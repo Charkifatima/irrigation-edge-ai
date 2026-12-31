@@ -43,7 +43,7 @@ pipeline {
                         "pytest==8.4.2" \
                         "build==1.3.0"
                     .venv/bin/python -m pip install --disable-pip-version-check \
-                        --no-build-isolation -e ".[ml]"
+                        --no-build-isolation -e ".[registry,edge,dashboard]"
                 '''
             }
         }
