@@ -40,6 +40,25 @@ avec une configuration optionnelle:
 Les chemins datasets sont montés en lecture seule et les sorties modèles sont
 dans le volume projet.
 
+## Exécution Docker isolée
+
+Le DAG importe uniquement les bibliothèques Airflow et lance l'entraînement
+avec `/opt/airflow/tmg43-venv/bin/python`. Les dépendances ML et Registry
+sont installées dans ce venv par Dockerfile.airflow, sans remplacer celles
+du scheduler. Si MLflow ne fournit pas le run sélectionné, le rapport est
+conservé et le DAG échoue explicitement au lieu de déclarer un succès.
+
+Sur une machine avec suffisamment de RAM disponible, les plafonds peuvent
+être ajustés sans modifier le fichier Compose :
+
+```bash
+AIRFLOW_MEM_LIMIT=1536m AIRFLOW_PIDS_LIMIT=256 docker compose --profile airflow up -d --build airflow
+```
+
+Ces paramètres sont des valeurs de diagnostic, pas une preuve que le manque
+de mémoire est la cause d'un redémarrage. Exécuter les validations ML et CI
+séquentiellement sur un PC de 8 Go.
+
 ## Validation
 
 ```bash

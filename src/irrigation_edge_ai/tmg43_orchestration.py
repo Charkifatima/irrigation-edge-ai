@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 from hashlib import sha256
 import json
 import os
@@ -170,3 +171,28 @@ def write_report(path: Path, report: Mapping[str, Any]) -> Path:
         encoding="utf-8",
     )
     return path
+
+def main() -> int:
+    """Run training from the dedicated Airflow ML interpreter."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--preprocessing-dir", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--report", type=Path, required=True)
+    args = parser.parse_args()
+    report = run_training(
+        args.dataset,
+        args.output_dir,
+        args.preprocessing_dir,
+        seed=args.seed,
+        tracking_uri=os.getenv("MLFLOW_TRACKING_URI"),
+        max_mae_mm_day=float(os.getenv("TMGROUP43_MAX_MAE_MM_DAY", str(DEFAULT_MAX_MAE_MM_DAY))),
+        max_rmse_mm_day=float(os.getenv("TMGROUP43_MAX_RMSE_MM_DAY", str(DEFAULT_MAX_RMSE_MM_DAY))),
+    )
+    write_report(args.report, report)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

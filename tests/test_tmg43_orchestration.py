@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -7,6 +8,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from irrigation_edge_ai.tmg43_orchestration import (
+    main,
     quality_gate,
     run_training,
     validate_dataset,
@@ -105,6 +107,37 @@ class TMG43OrchestrationTests(unittest.TestCase):
 
         self.assertEqual(report["promotion"], "blocked_quality_gate")
         self.assertFalse(report["quality_gate"]["passed"])
+
+
+    def test_cli_writes_training_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            report_path = root / "report.json"
+            report = {"quality_gate": {"passed": True}, "promotion": "candidate_not_set"}
+            argv = [
+                "tmg43", "--dataset", str(root / "weather.csv"),
+                "--output-dir", str(root / "models"),
+                "--preprocessing-dir", str(root / "preprocessing"),
+                "--report", str(report_path), "--seed", "42",
+            ]
+            with (
+                patch("sys.argv", argv),
+                patch.dict("os.environ", {
+                    "MLFLOW_TRACKING_URI": "http://mlflow:5000",
+                    "TMGROUP43_MAX_MAE_MM_DAY": "5.0",
+                    "TMGROUP43_MAX_RMSE_MM_DAY": "6.0",
+                }),
+                patch(
+                    "irrigation_edge_ai.tmg43_orchestration.run_training",
+                    return_value=report,
+                ) as training,
+            ):
+                self.assertEqual(main(), 0)
+            self.assertEqual(json.loads(report_path.read_text()), report)
+            self.assertEqual(training.call_args.kwargs["seed"], 42)
+            self.assertEqual(
+                training.call_args.kwargs["tracking_uri"], "http://mlflow:5000"
+            )
 
 
 if __name__ == "__main__":

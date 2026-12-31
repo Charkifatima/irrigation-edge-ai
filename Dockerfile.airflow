@@ -43,3 +43,10 @@ RUN python -m venv --without-pip /opt/airflow/tmg41-venv
 COPY --from=dependencies /tmp/tmg41-deps/ /opt/airflow/tmg41-venv/lib/python3.11/site-packages/
 
 RUN /opt/airflow/tmg41-venv/bin/python -c "import sqlalchemy, psycopg, kafka; print('SQLAlchemy backfill:', sqlalchemy.__version__)"
+
+# TMGROUP-43: isolate ML/Registry dependencies from the Airflow interpreter.
+RUN python -m venv /opt/airflow/tmg43-venv \
+    && PIP_USER=0 /opt/airflow/tmg43-venv/bin/python -m pip install --no-cache-dir \
+        "pandas>=2.2" "scikit-learn>=1.4,<2.0" "joblib>=1.4,<2.0" \
+        "mlflow==3.18.0" "skops==0.16.0" \
+    && /opt/airflow/tmg43-venv/bin/python -c "import pandas, sklearn, joblib, mlflow, skops"
