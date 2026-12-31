@@ -69,7 +69,7 @@ pipeline {
                 sh '''
                     set -eu
                     mkdir -p reports models/tmg28-smoke data/processed/tmg28-smoke
-                    .venv/bin/python -m irrigation_edge_ai.modeling train \
+                    MLFLOW_HTTP_REQUEST_MAX_RETRIES=0 MLFLOW_HTTP_REQUEST_TIMEOUT=5 .venv/bin/python -m irrigation_edge_ai.modeling train \
                         --input datasets/tmg14/weather_2021_2025.csv \
                         --output-dir models/tmg28-smoke \
                         --preprocessing-dir data/processed/tmg28-smoke \
@@ -80,7 +80,7 @@ pipeline {
                         --date 2025-06-05 \
                         --area-m2 10000 \
                         > reports/tmg28-prediction.json
-                    .venv/bin/python -c 'import datetime, hashlib, json, pathlib, subprocess; dataset=pathlib.Path("datasets/tmg14/weather_2021_2025.csv"); prediction=json.loads(pathlib.Path("reports/tmg28-prediction.json").read_text(encoding="utf-8")); commit=subprocess.run(["git","rev-parse","HEAD"],check=True,capture_output=True,text=True).stdout.strip(); git_dirty=bool(subprocess.run(["git","status","--porcelain"],check=True,capture_output=True,text=True).stdout.strip()); proof={"ticket":"TMGROUP-28","executed_at_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"git_commit":commit,"git_dirty":git_dirty,"dataset_sha256":hashlib.sha256(dataset.read_bytes()).hexdigest(),"prediction":prediction}; pathlib.Path("reports/tmg28-smoke-proof.json").write_text(json.dumps(proof,ensure_ascii=False,indent=2,sort_keys=True)+"\n",encoding="utf-8")'
+                    .venv/bin/python -c 'import datetime, hashlib, json, pathlib, subprocess; dataset=pathlib.Path("datasets/tmg14/weather_2021_2025.csv"); prediction=json.loads(pathlib.Path("reports/tmg28-prediction.json").read_text(encoding="utf-8")); commit=subprocess.run(["git","rev-parse","HEAD"],check=True,capture_output=True,text=True).stdout.strip(); git_dirty=bool(subprocess.run(["git","status","--porcelain"],check=True,capture_output=True,text=True).stdout.strip()); proof={"ticket":"TMGROUP-28","executed_at_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"git_commit":commit,"git_dirty":git_dirty,"dataset_sha256":hashlib.sha256(dataset.read_bytes()).hexdigest(),"prediction":prediction}; pathlib.Path("reports/tmg28-smoke-proof.json").write_text(json.dumps(proof,ensure_ascii=False,indent=2,sort_keys=True)+chr(10),encoding="utf-8")'
                 '''
             }
         }
